@@ -1,0 +1,233 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// Konvensi:
+// - id pakai cuid() (aman dari collision, gak perlu auto-increment)
+// - Skor/foul/round TIDAK pernah di-delete, cukup isVoided=true
+//   supaya history/audit tetap utuh
+// - Role device diverifikasi server-side via DevicePairing,
+//   bukan dari payload client
+// ============================================================
+
+enum MatchStatus {
+  PENDING
+  ONGOING
+  PAUSED
+  FINISHED
+}
+
+enum RoundStatus {
+  PENDING
+  ONGOING
+  PAUSED
+  FINISHED
+}
+
+enum Corner {
+  RED
+  BLUE
+}
+
+enum Winner {
+  RED
+  BLUE
+  DRAW
+}
+
+enum TechniqueType {
+  PUKULAN
+  TENDANGAN
+  JATUHAN
+  KUNCIAN
+}
+
+enum AggregationMethod {
+  MEDIAN
+  MAJORITY
+  AVERAGE
+}
+
+enum DeviceRole {
+  ADMIN
+  JUDGE
+  REFEREE
+  DISPLAY
+}
+
+enum FoulType {
+  TEGURAN
+  PERINGATAN
+  DISKUALIFIKASI
+}
+
+// ---------------- Core entities ----------------
+
+model Tournament {
+  id        String   @id @default(cuid())
+  name      String
+  location  String?
+  startDate DateTime?
+  endDate   DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  athletes Athlete[]
+  matches  Match[]
+  ruleSets ScoringRuleSet[]
+}
+
+model Athlete {
+  id           String   @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id])
+  name         String
+  contingent   String?
+  createdAt    DateTime @default(now())
+
+  matchesAsRed  Match[] @relation("RedAthlete")
+  matchesAsBlue Match[] @relation("BlueAthlete")
+
+  @@index([tournamentId])
+}
+
+model ScoringRuleSet {
+  id              String            @id @default(cuid())
+  tournamentId    String
+  tournament      Tournament        @relation(fields: [tournamentId], references: [id])
+  name            String
+  pukulanPoints   Int               @default(1)
+  tendanganPoints Int               @default(2)
+  jatuhanPoints   Int               @default(3)
+  kuncianPoints   Int               @default(3)
+  aggregation     AggregationMethod @default(MAJORITY)
+  createdAt       DateTime          @default(now())
+
+  matches Match[]
+
+  @@index([tournamentId])
+}
+
+model Match {
+  id            String      @id @default(cuid())
+  tournamentId  String
+  tournament    Tournament  @relation(fields: [tournamentId], references: [id])
+  category      String
+  redAthleteId  String
+  redAthlete    Athlete     @relation("RedAthlete", fields: [redAthleteId], references: [id])
+  blueAthleteId String
+  blueAthlete   Athlete     @relation("BlueAthlete", fields: [blueAthleteId], references: [id])
+  ruleSetId     String
+  ruleSet       ScoringRuleSet @relation(fields: [ruleSetId], references: [id])
+  status        MatchStatus @default(PENDING)
+  winner        Winner?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  rounds         Round[]
+  scoreEvents    ScoreEvent[]
+  fouls          Foul[]
+  devicePairings DevicePairing[]
+  auditLogs      AuditLog[]
+
+  @@index([tournamentId])
+}
+
+model Round {
+  id              String      @id @default(cuid())
+  matchId         String
+  match           Match       @relation(fields: [matchId], references: [id])
+  number          Int
+  status          RoundStatus @default(PENDING)
+  durationSeconds Int         @default(120)
+  startedAt       DateTime?
+  pausedAt        DateTime?
+  endedAt         DateTime?
+
+  scoreEvents ScoreEvent[]
+  fouls       Foul[]
+
+  @@unique([matchId, number])
+}
+
+// ---------------- Device pairing & auth ----------------
+
+model DevicePairing {
+  id              String     @id @default(cuid())
+  matchId         String
+  match           Match      @relation(fields: [matchId], references: [id])
+  role            DeviceRole
+  judgeNumber     Int?
+  pairingToken    String     @unique
+  deviceLabel     String?
+  isActive        Boolean    @default(true)
+  claimedAt       DateTime?
+  lastHeartbeatAt DateTime?
+  createdAt       DateTime   @default(now())
+
+  scoreEvents ScoreEvent[]
+  fouls       Foul[]
+
+  @@index([matchId])
+}
+
+// ---------------- Scoring & fouls ----------------
+
+model ScoreEvent {
+  id              String        @id @default(cuid())
+  matchId         String
+  match           Match         @relation(fields: [matchId], references: [id])
+  roundId         String
+  round           Round         @relation(fields: [roundId], references: [id])
+  devicePairingId String
+  devicePairing   DevicePairing @relation(fields: [devicePairingId], references: [id])
+  corner          Corner
+  technique       TechniqueType
+  points          Int
+  clientEventId   String        @unique
+  isVoided        Boolean       @default(false)
+  voidedAt        DateTime?
+  voidedReason    String?
+  createdAt       DateTime      @default(now())
+
+  @@index([matchId])
+  @@index([roundId])
+}
+
+model Foul {
+  id                String        @id @default(cuid())
+  matchId           String
+  match             Match         @relation(fields: [matchId], references: [id])
+  roundId           String?
+  round             Round?        @relation(fields: [roundId], references: [id])
+  devicePairingId   String
+  devicePairing     DevicePairing @relation(fields: [devicePairingId], references: [id])
+  corner            Corner
+  type              FoulType
+  note              String?
+  isVoided          Boolean       @default(false)
+  createdAt         DateTime      @default(now())
+
+  @@index([matchId])
+}
+
+// ---------------- Audit ----------------
+
+model AuditLog {
+  id              String      @id @default(cuid())
+  matchId         String?
+  match           Match?      @relation(fields: [matchId], references: [id])
+  actorRole       DeviceRole?
+  actorPairingId  String?
+  action          String
+  payload         Json?
+  createdAt       DateTime    @default(now())
+
+  @@index([matchId])
+}
