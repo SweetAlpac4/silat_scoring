@@ -81,6 +81,7 @@ model Tournament {
   athletes Athlete[]
   matches  Match[]
   ruleSets ScoringRuleSet[]
+  displayThemes DisplayTheme[]
 }
 
 model Athlete {
@@ -230,4 +231,19 @@ model AuditLog {
   createdAt       DateTime    @default(now())
 
   @@index([matchId])
+}
+
+// ---------------- Display theme (custom visual per event) ----------------
+model DisplayTheme {
+  id                String     @id @default(cuid())
+  tournamentId      String
+  tournament        Tournament @relation(fields: [tournamentId], references: [id])
+  name              String     // contoh: "17 Agustus", "Bali Batik"
+  backgroundImageUrl String?   // asset yang di-import admin (background/pattern custom)
+  primaryColor      String?    // dipakai kalau ada teks/elemen dinamis di atas background
+  secondaryColor    String?
+  isActive          Boolean    @default(false) // cuma 1 yang aktif per tournament
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  @@index([tournamentId])
 }
