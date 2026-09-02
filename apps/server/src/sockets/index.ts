@@ -5,7 +5,6 @@ import { getMatchState } from "../services/match-state";
 import { calculatePoints } from "../services/scoring";
 import { writeAudit } from "../services/audit";
 
-// Nempelin data pairing ke tiap socket abis auth sukses
 interface AuthedSocket extends Socket {
   data: {
     pairing: PairingJwtPayload;
@@ -23,9 +22,16 @@ async function broadcastState(io: Server, matchId: string) {
   }
 }
 
+// Aturan transisi round yang valid — dari status apa, boleh pindah ke aksi apa.
+// Ini yang bikin server "nolak" tombol yang dipencet di kondisi gak masuk akal,
+// bukan cuma nurut apapun yang dikirim client.
+const ALLOWED_FROM: Record<"start" | "pause" | "end", Array<"PENDING" | "ONGOING" | "PAUSED" | "FINISHED">> = {
+  start: ["PENDING", "PAUSED"],
+  pause: ["ONGOING"],
+  end: ["ONGOING", "PAUSED"],
+};
+
 export function setupSocket(io: Server) {
-  // Middleware: verifikasi JWT sebelum socket diizinkan connect sama sekali.
-  // Client wajib kirim: io(url, { auth: { token: "<JWT_DARI_CLAIM>" } })
   io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     if (!token) {
@@ -41,7 +47,6 @@ export function setupSocket(io: Server) {
       return;
     }
 
-    // Cek DevicePairing masih aktif di DB — ini yang bikin admin bisa revoke device real-time
     const pairing = await prisma.devicePairing.findUnique({ where: { id: payload.pairingId } });
     if (!pairing || !pairing.isActive) {
       next(new Error("Pairing tidak aktif"));
@@ -59,7 +64,6 @@ export function setupSocket(io: Server) {
     s.join(matchRoom(matchId));
     console.log(`[socket] ${role}${judgeNumber ? " #" + judgeNumber : ""} connect ke match ${matchId}`);
 
-    // Kirim state awal begitu connect, biar client langsung sinkron tanpa nunggu event lain
     getMatchState(matchId).then((state) => {
       if (state) s.emit("state:update", state);
     });
@@ -78,7 +82,6 @@ export function setupSocket(io: Server) {
           return;
         }
 
-        // Idempotency: kalau clientEventId udah pernah masuk, jangan insert dobel
         const existing = await prisma.scoreEvent.findUnique({ where: { clientEventId } });
         if (existing) {
           ack?.({ ok: true, scoreEvent: existing, duplicate: true });
@@ -93,25 +96,30 @@ export function setupSocket(io: Server) {
           ack?.({ ok: false, error: "Match tidak ditemukan" });
           return;
         }
+        if (match.status === "FINISHED") {
+          ack?.({ ok: false, error: "Match sudah selesai, tidak bisa submit skor" });
+          return;
+        }
+
+        const round = await prisma.round.findUnique({ where: { id: roundId } });
+        if (!round) {
+          ack?.({ ok: false, error: "Round tidak ditemukan" });
+          return;
+        }
+        if (round.status !== "ONGOING") {
+          ack?.({ ok: false, error: `Round belum berjalan (status: ${round.status}), gak bisa submit skor` });
+          return;
+        }
 
         const points = calculatePoints(technique, match.ruleSet);
 
         const scoreEvent = await prisma.scoreEvent.create({
-          data: {
-            matchId,
-            roundId,
-            devicePairingId: pairingId,
-            corner,
-            technique,
-            points,
-            clientEventId,
-          },
+          data: { matchId, roundId, devicePairingId: pairingId, corner, technique, points, clientEventId },
         });
 
         ack?.({ ok: true, scoreEvent });
         await broadcastState(io, matchId);
       } catch (err: any) {
-        // clientEventId unik bisa race kalau dikirim 2x nyaris bersamaan — anggap sukses aja
         if (err?.code === "P2002") {
           const existing = await prisma.scoreEvent.findUnique({
             where: { clientEventId: payload?.clientEventId },
@@ -143,11 +151,8 @@ export function setupSocket(io: Server) {
         });
 
         await writeAudit({
-          matchId,
-          actorRole: role,
-          actorPairingId: pairingId,
-          action: "SCORE_VOID",
-          payload: { scoreEventId, reason },
+          matchId, actorRole: role, actorPairingId: pairingId,
+          action: "SCORE_VOID", payload: { scoreEventId, reason },
         });
 
         ack?.({ ok: true, scoreEvent });
@@ -159,23 +164,11 @@ export function setupSocket(io: Server) {
     });
 
     // ---------------- round:start / pause / end (role: REFEREE) ----------------
-    s.on("round:start", async (payload, ack) => {
-      await handleRoundTransition(s, io, "start", payload, ack);
-    });
-    s.on("round:pause", async (payload, ack) => {
-      await handleRoundTransition(s, io, "pause", payload, ack);
-    });
-    s.on("round:end", async (payload, ack) => {
-      await handleRoundTransition(s, io, "end", payload, ack);
-    });
+    s.on("round:start", async (payload, ack) => handleRoundTransition("start", payload, ack));
+    s.on("round:pause", async (payload, ack) => handleRoundTransition("pause", payload, ack));
+    s.on("round:end", async (payload, ack) => handleRoundTransition("end", payload, ack));
 
-    async function handleRoundTransition(
-      socket: AuthedSocket,
-      io: Server,
-      action: "start" | "pause" | "end",
-      payload: any,
-      ack: any
-    ) {
+    async function handleRoundTransition(action: "start" | "pause" | "end", payload: any, ack: any) {
       try {
         if (role !== "REFEREE") {
           ack?.({ ok: false, error: "Cuma REFEREE yang boleh kontrol round" });
@@ -187,23 +180,47 @@ export function setupSocket(io: Server) {
           return;
         }
 
-        const statusMap = { start: "ONGOING", pause: "PAUSED", end: "FINISHED" } as const;
-        const dateFieldMap = { start: "startedAt", pause: "pausedAt", end: "endedAt" } as const;
+        const match = await prisma.match.findUnique({ where: { id: matchId } });
+        if (!match) {
+          ack?.({ ok: false, error: "Match tidak ditemukan" });
+          return;
+        }
+        if (match.status === "FINISHED") {
+          ack?.({ ok: false, error: "Match sudah selesai, tidak bisa ubah round" });
+          return;
+        }
 
-        const round = await prisma.round.update({
-          where: { id: roundId },
-          data: { status: statusMap[action], [dateFieldMap[action]]: new Date() },
-        });
+        const round = await prisma.round.findUnique({ where: { id: roundId } });
+        if (!round) {
+          ack?.({ ok: false, error: "Round tidak ditemukan" });
+          return;
+        }
+
+        if (!ALLOWED_FROM[action].includes(round.status)) {
+          ack?.({
+            ok: false,
+            error: `Tidak bisa ${action} round dari status ${round.status}`,
+          });
+          return;
+        }
+
+        const statusMap = { start: "ONGOING", pause: "PAUSED", end: "FINISHED" } as const;
+        const data: any = { status: statusMap[action] };
+
+        // startedAt cuma di-set sekali (pertama kali PENDING -> ONGOING).
+        // Kalau resume dari PAUSED, startedAt lama dipertahankan, gak di-reset.
+        if (action === "start" && !round.startedAt) data.startedAt = new Date();
+        if (action === "pause") data.pausedAt = new Date();
+        if (action === "end") data.endedAt = new Date();
+
+        const updated = await prisma.round.update({ where: { id: roundId }, data });
 
         await writeAudit({
-          matchId,
-          actorRole: role,
-          actorPairingId: pairingId,
-          action: `ROUND_${action.toUpperCase()}`,
-          payload: { roundId },
+          matchId, actorRole: role, actorPairingId: pairingId,
+          action: `ROUND_${action.toUpperCase()}`, payload: { roundId },
         });
 
-        ack?.({ ok: true, round });
+        ack?.({ ok: true, round: updated });
         await broadcastState(io, matchId);
       } catch (err) {
         console.error(`[round:${action}] error:`, err);
@@ -218,6 +235,17 @@ export function setupSocket(io: Server) {
           ack?.({ ok: false, error: "Cuma REFEREE yang boleh kasih foul" });
           return;
         }
+
+        const match = await prisma.match.findUnique({ where: { id: matchId } });
+        if (!match) {
+          ack?.({ ok: false, error: "Match tidak ditemukan" });
+          return;
+        }
+        if (match.status === "FINISHED") {
+          ack?.({ ok: false, error: "Match sudah selesai, tidak bisa kasih foul" });
+          return;
+        }
+
         const { corner, type, note, roundId } = payload || {};
         if (!corner || !type) {
           ack?.({ ok: false, error: "corner dan type wajib diisi" });
@@ -229,11 +257,8 @@ export function setupSocket(io: Server) {
         });
 
         await writeAudit({
-          matchId,
-          actorRole: role,
-          actorPairingId: pairingId,
-          action: "FOUL_ISSUE",
-          payload: { corner, type, note },
+          matchId, actorRole: role, actorPairingId: pairingId,
+          action: "FOUL_ISSUE", payload: { corner, type, note },
         });
 
         ack?.({ ok: true, foul });
@@ -251,6 +276,17 @@ export function setupSocket(io: Server) {
           ack?.({ ok: false, error: "Cuma REFEREE yang boleh finish match" });
           return;
         }
+
+        const current = await prisma.match.findUnique({ where: { id: matchId } });
+        if (!current) {
+          ack?.({ ok: false, error: "Match tidak ditemukan" });
+          return;
+        }
+        if (current.status === "FINISHED") {
+          ack?.({ ok: false, error: "Match sudah di-finish sebelumnya" });
+          return;
+        }
+
         const { winner } = payload || {};
         if (!winner) {
           ack?.({ ok: false, error: "winner wajib diisi (RED/BLUE/DRAW)" });
@@ -263,11 +299,8 @@ export function setupSocket(io: Server) {
         });
 
         await writeAudit({
-          matchId,
-          actorRole: role,
-          actorPairingId: pairingId,
-          action: "MATCH_FINISH",
-          payload: { winner },
+          matchId, actorRole: role, actorPairingId: pairingId,
+          action: "MATCH_FINISH", payload: { winner },
         });
 
         ack?.({ ok: true, match });
