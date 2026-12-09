@@ -82,12 +82,7 @@ function configFrom(value: unknown) {
   };
 }
 
-export function newMatch(config: Config = {
-  title: "Tapak Suci Championship", arena: "Arena 1", number: "01", category: "Tanding Dewasa Putra",
-  yellow: { name: "Faisal Akbar", team: "Kontingen Kuning" },
-  blue: { name: "Teuku Rafi", team: "Kontingen Biru" },
-  rounds: 2, duration: 120, judges: 4, mode: "consensus", window: 3,
-}): Match {
+export function newMatch(config: Config): Match {
   return { ...config, id: randomUUID(), round: 1, phase: "ready", remaining: config.duration * 1000, deadline: null, result: null };
 }
 
@@ -107,8 +102,8 @@ export function totals(events: ScoreEvent[]) {
   return score;
 }
 
-export function requireMatch(match: Match, matchId: unknown) {
-  if (matchId !== match.id) throw new Problem(409, "Partai sudah berganti. Periksa partai di layar.");
+export function requireMatch(match: Match | null, matchId: unknown): asserts match is Match {
+  if (!match || matchId !== match.id) throw new Problem(409, "Partai sudah berganti. Periksa partai di layar.");
 }
 
 export function submission(match: Match, events: ScoreEvent[], input: Record<string, unknown>, id: string, seat: number, now: number) {
@@ -154,7 +149,10 @@ export function submission(match: Match, events: ScoreEvent[], input: Record<str
   return { event, updates };
 }
 
-export function command(match: Match, events: ScoreEvent[], input: Record<string, unknown>, now: number) {
+export function command(match: Match | null, events: ScoreEvent[], input: Record<string, unknown>, now: number) {
+  if (!match && input.type === "new" && input.matchId === null) {
+    return { match: newMatch(configFrom(input.config)), updates: [], archive: false };
+  }
   requireMatch(match, input.matchId);
   const phase = phaseAt(match, now);
   const invalid = (message = "Perintah ini tidak tersedia pada status babak sekarang."): never => {

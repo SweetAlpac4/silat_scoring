@@ -27,9 +27,11 @@ npm run dev
 ```
 
 1. Buka `http://localhost:4000/admin` dan masukkan kode `ADMIN_PASSWORD` pada formulir Meja Dewan.
-2. Atur partai dan bagikan tautan Tablet Juri dari Meja Dewan. Jika memakai jaringan lokal, pastikan perangkat bisa menjangkau alamat IP server.
-3. Buka `/layar` untuk Layar Arena. Panel mengambil snapshot dari API dan menyinkronkan skor, babak, timer, serta hasil.
+2. Gunakan **Buat partai** untuk memasukkan data acara dan pesilat, lalu bagikan tautan Tablet Juri dari Meja Dewan. Jika memakai jaringan lokal, pastikan perangkat bisa menjangkau alamat IP server.
+3. Buka `/layar` untuk Layar Arena. Setiap perangkat membaca snapshot PostgreSQL melalui API secara berkala, sekitar setiap 700 ms saat koneksi berjalan. Snapshot menyatukan partai dan nilai dari transaksi database yang sama. Timer memakai status dan sisa waktu dari server.
 4. Tinjau input yang belum disahkan sebelum mengunci hasil. Arsip hasil dapat diunduh sebagai CSV.
+
+Arena baru dimulai tanpa partai, pesilat, atau skor contoh. Browser juri dapat menyimpan antrean saat koneksi putus. Meja Dewan dan Layar Arena tetap mengambil skor sah dari database.
 
 Mode kesepakatan mencatat satu skor untuk dua posisi juri yang cocok pada sudut, tombol, dan babak yang sama dalam jendela yang dipilih. Mode tinjauan menunggu pengesahan Meja Dewan. Input tertunda tetap tercatat untuk tinjauan. Tombol dan bobot mengikuti rancangan SICOR.
 

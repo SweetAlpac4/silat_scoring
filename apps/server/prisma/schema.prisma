@@ -258,7 +258,7 @@ model ThemeImage {
 
 model SicorArena {
   id        Int      @id
-  match     Json
+  match     Json?
   judgeKeys String[]
 }
 

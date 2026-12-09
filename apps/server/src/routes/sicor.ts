@@ -5,7 +5,7 @@ import { Prisma, SicorArena } from "@prisma/client";
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
 import {
-  command, fields, Match, newMatch, phaseAt, Problem, requireMatch, ScoreEvent, submission, timeLeft, totals,
+  command, fields, Match, phaseAt, Problem, requireMatch, ScoreEvent, submission, timeLeft, totals,
 } from "../sicor/domain";
 
 export const sicorRouter = Router();
@@ -41,7 +41,7 @@ function localAddresses() {
   return [...new Set(addresses.filter((address) => isIPv4(address)))];
 }
 
-const asMatch = (value: Prisma.JsonValue) => value as unknown as Match;
+const asMatch = (value: NonNullable<Prisma.JsonValue>) => value as unknown as Match;
 const asEvent = (value: Prisma.JsonValue) => value as unknown as ScoreEvent;
 
 async function ensureArena() {
@@ -50,7 +50,6 @@ async function ensureArena() {
   await prisma.sicorArena.createMany({
     data: {
       id: arenaId,
-      match: newMatch(),
       judgeKeys: Array.from({ length: 4 }, () => randomBytes(18).toString("base64url")),
     },
     skipDuplicates: true,
@@ -79,31 +78,44 @@ async function lockArena(db: Prisma.TransactionClient) {
   return db.sicorArena.findUniqueOrThrow({ where: { id: arenaId } });
 }
 
-async function snapshot(arena: SicorArena, role: Role) {
-  const match = asMatch(arena.match);
-  const events = await eventsFor(prisma, match.id);
+async function snapshot(role: Role) {
+  return prisma.$transaction(async (db) => {
+    const arena = await db.sicorArena.findUniqueOrThrow({ where: { id: arenaId } });
+    return buildSnapshot(db, arena, role);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+async function buildSnapshot(db: Prisma.TransactionClient, arena: SicorArena, role: Role) {
+  const match = arena.match === null ? null : asMatch(arena.match);
+  const events = match ? await eventsFor(db, match.id) : [];
   const now = Date.now();
-  const { deadline: _deadline, ...visibleMatch } = match;
   const base = {
     now,
-    match: { ...visibleMatch, remaining: timeLeft(match, now), phase: phaseAt(match, now) },
-    score: totals(events),
+    match: match === null ? null : {
+      ...match, deadline: undefined, remaining: timeLeft(match, now), phase: phaseAt(match, now),
+    },
+    score: match === null ? null : totals(events),
   };
   if (role === "admin") {
     const [presence, history] = await Promise.all([
-      prisma.sicorJudgePresence.findMany(),
-      prisma.sicorResult.findMany({ orderBy: [{ finishedAt: "desc" }, { id: "desc" }] }),
+      db.sicorJudgePresence.findMany(),
+      db.sicorResult.findMany({
+        orderBy: [{ finishedAt: "desc" }, { id: "desc" }],
+      }),
     ]);
     return {
       ...base,
       events: events.reverse(),
       lanAddresses: localAddresses(),
-      devices: arena.judgeKeys.slice(0, match.judges).map((key, index) => ({
+      devices: arena.judgeKeys.slice(0, match?.judges ?? 0).map((key, index) => ({
         seat: index + 1,
         key,
         connected: presence.some(({ seat, lastSeenAt }) => seat === index + 1 && now - lastSeenAt.getTime() < 4500),
       })),
-      history: history.map(({ match }) => asMatch(match)),
+      history: history.flatMap(({ match }) => {
+        if (match === null || (match as Prisma.JsonObject).legacySample === true) return [];
+        return [asMatch(match)];
+      }),
     };
   }
   if (typeof role === "number") {
@@ -135,7 +147,7 @@ sicorRouter.get("/state", async (req, res) => {
     `;
     role = seat;
   }
-  res.json(await snapshot(arena, role));
+  res.json(await snapshot(role));
 });
 
 sicorRouter.post("/score", async (req, res) => {
@@ -159,7 +171,7 @@ sicorRouter.post("/score", async (req, res) => {
       return existing;
     }
 
-    const match = asMatch(arena.match);
+    const match = arena.match === null ? null : asMatch(arena.match);
     requireMatch(match, input.matchId);
     const events = await eventsFor(db, match.id);
     const result = submission(match, events, input, id, seat, Date.now());
@@ -173,18 +185,18 @@ sicorRouter.post("/admin", async (req, res) => {
   if (!adminKey(req.get("x-sicor-key") ?? "")) throw new Problem(401, "Kode admin diperlukan.");
   const input = fields(req.body);
   await ensureArena();
-  const arena = await prisma.$transaction(async (db) => {
+  await prisma.$transaction(async (db) => {
     const current = await lockArena(db);
-    const match = asMatch(current.match);
-    const events = await eventsFor(db, match.id);
+    const match = current.match === null ? null : asMatch(current.match);
+    const events = match ? await eventsFor(db, match.id) : [];
     const result = command(match, events, input, Date.now());
     await saveEvents(db, result.updates);
     if (result.archive && result.match.result) {
       await db.sicorResult.create({
-        data: { id: match.id, match: result.match, finishedAt: new Date(result.match.result.at) },
+        data: { id: result.match.id, match: result.match, finishedAt: new Date(result.match.result.at) },
       });
     }
-    return db.sicorArena.update({ where: { id: arenaId }, data: { match: result.match } });
+    await db.sicorArena.update({ where: { id: arenaId }, data: { match: result.match } });
   });
-  res.json(await snapshot(arena, "admin"));
+  res.json(await snapshot("admin"));
 });
