@@ -2,9 +2,53 @@
 
 Aplikasi satu arena dengan Meja Dewan, Tablet Juri, dan Layar Arena dari frontend SICOR. Express melayani frontend dan API dari origin yang sama. PostgreSQL menyimpan partai aktif, input juri, dan hasil terkunci.
 
+## Checklist proyek
+
+Versi aktif berjalan di [Vercel](https://silat-scoring.vercel.app/). Checklist ini mengikuti aplikasi di repo ini.
+
+### Fondasi backend dari SweetAlpac4
+
+- [x] Membuat skema dan migrasi PostgreSQL dengan Prisma untuk turnamen, pesilat, aturan nilai, pertandingan, babak, pairing, skor, pelanggaran, audit, dan tema layar. [Skema Prisma](apps/server/prisma/schema.prisma)
+- [x] Menyiapkan REST API, pairing perangkat, dan Socket.IO untuk backend awal. [Commit backend awal](https://github.com/SweetAlpac4/silat_scoring/commit/7e2a319)
+- [x] Memvalidasi transisi babak dan menolak input skor ketika babak belum berlangsung. [Commit validasi babak](https://github.com/SweetAlpac4/silat_scoring/commit/7f55da9)
+
+### Fitur SICOR yang sudah berjalan
+
+- [x] Menyambungkan Meja Dewan, Tablet Juri, dan Layar Arena ke Express dan PostgreSQL. Arena kosong sampai dewan membuat partai dengan data acara dan pesilat.
+- [x] Menyediakan akses dewan dan kode per posisi juri. Mode kode bersama tersedia untuk demo.
+- [x] Menyimpan input juri, menangani pengiriman ulang tanpa menggandakan nilai, serta mendukung pengesahan dua juri dan tinjauan manual. Input tertunda masuk ke tinjauan.
+- [x] Mengontrol timer, jeda, dan perpindahan babak dari Meja Dewan. Nilai, timer, dan hasil tersinkron melalui snapshot API PostgreSQL yang diambil berkala oleh masing-masing panel.
+- [x] Mengunci hasil, menampilkan arsip, dan mengekspor CSV. Hasil demo lama tersimpan di database dan dikeluarkan dari tampilan serta ekspor operasional.
+- [x] Meredesain beranda, halaman masuk, Meja Dewan, Tablet Juri, dan Layar Arena. Tampilan memakai lambang dan maskot dari referensi, dengan sidebar yang bisa diciutkan dan pengaturan gerak yang mengikuti preferensi perangkat.
+- [x] Menerbitkan aplikasi di Vercel dan menjalankan migrasi di PostgreSQL production. [Situs aktif](https://silat-scoring.vercel.app/)
+
+### Pengujian
+
+- [x] Chromium lokal dengan empat konteks browser, dua instance server, dan satu PostgreSQL. Teruji pembuatan partai dari arena kosong, kesepakatan juri, pengesahan manual, retry tanpa duplikasi, pemulihan layar setelah koneksi putus, timer jeda, penguncian hasil, dan ekspor CSV.
+- [x] Pemeriksaan browser pada URL Vercel mencakup akses dewan dan empat posisi juri, tampilan lintas ukuran layar, serta kondisi arena kosong setelah migrasi.
+- [ ] Gladi bersih dengan tablet, layar, dan jaringan di venue. Ukur jeda dari ketukan juri sampai skor tampil, termasuk saat beberapa perangkat mengirim bersamaan atau tersambung ulang.
+- [ ] Simpan tes integrasi yang bisa diulang dengan database uji terpisah dan jalankan sebagai pemeriksaan sebelum rilis.
+- [ ] Hubungkan GitHub ke Vercel untuk deploy otomatis. Versi aktif diterbitkan langsung ke Vercel.
+
+### Pekerjaan yang masih terbuka
+
+- [ ] Sepakati dan uji aturan resmi acara bersama panitia, termasuk bobot teknik, ambang kesepakatan, penalti, hasil seri, dan keputusan khusus. Aturan yang berjalan mengikuti rancangan SICOR saat ini.
+- [ ] Pisahkan akses dewan dan juri untuk pertandingan resmi. Tambahkan pengelolaan akun, penugasan juri, dan pencabutan akses jika diperlukan.
+- [ ] Uji pencadangan dan pemulihan PostgreSQL, serta prosedur cadangan saat koneksi venue hilang.
+- [ ] Tambahkan daftar peserta, jadwal, dan bagan turnamen jika alur acara membutuhkannya. Versi sekarang menangani satu partai aktif pada satu arena.
+
+Login Better Auth, penugasan, audit skor, dan penguncian hasil juga sudah diuji melalui Worker lokal dan Supabase di repo terpisah. Dokumentasi repo itu masih mencatat Broadcast Supabase antarperangkat, pembatasan kanal lintas partai, dan deployment Cloudflare sebagai pekerjaan yang perlu diverifikasi. Versi Vercel memakai Express, PostgreSQL Neon, dan sinkronisasi snapshot API. [README digital-scoring](https://github.com/SweetAlpac4/digiral-scoring/blob/79a8e81/README.md) · [Catatan pengujian digital-scoring](https://github.com/SweetAlpac4/digiral-scoring/blob/79a8e81/docs/TESTING.md)
+
+## Saran prioritas
+
+1. **Tetapkan aturan sebelum mengubah penilaian.** Minta panitia menyetujui contoh kasus untuk dua juri sepakat, penalti, input tertunda, seri, dan penguncian hasil. Jadikan kasus itu skenario uji yang bisa diulang.
+2. **Pakai kode terpisah saat pertandingan resmi.** Matikan kode demo bersama, ganti kode dewan, dan bagikan tautan juri sesuai posisi. Simulasikan pergantian perangkat sebelum acara.
+3. **Lakukan satu partai penuh di venue.** Ukur waktu sampai skor tampil di layar, putuskan Wi-Fi satu tablet, cek antreannya setelah tersambung, lalu pastikan skor akhir di layar dan di CSV cocok.
+4. **Siapkan pemulihan data.** Uji pemulihan PostgreSQL ke database terpisah dan simpan CSV setelah hasil dikunci. Tentukan siapa yang mencatat skor manual bila seluruh arena kehilangan koneksi.
+
 ## Menjalankan
 
-Siapkan database PostgreSQL. Dari root repo, jalankan:
+Siapkan database PostgreSQL. Jalankan perintah berikut dari root repo.
 
 ```sh
 cd apps/server
