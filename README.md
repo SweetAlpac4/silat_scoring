@@ -35,7 +35,7 @@ Mode kesepakatan mencatat satu skor untuk dua posisi juri yang cocok pada sudut,
 
 ## Deploy ke Vercel
 
-Gunakan `apps/server` sebagai Root Directory. Build menghasilkan Prisma Client dan menerapkan migrasi. Production membutuhkan `DATABASE_URL`, `ADMIN_PASSWORD`, dan `JWT_SECRET`. Kode admin hanya disimpan di environment server atau penyimpanan kredensial lokal.
+Gunakan `apps/server` sebagai Root Directory. Build menghasilkan Prisma Client. Jika ada migrasi baru, jalankan `npx prisma migrate deploy` dari `apps/server` dengan `DATABASE_URL` mengarah ke koneksi PostgreSQL langsung sebelum deploy. Production membutuhkan `DATABASE_URL`, `ADMIN_PASSWORD`, dan `JWT_SECRET`. Kode admin hanya disimpan di environment server atau penyimpanan kredensial lokal.
 
 Mode SICOR memakai endpoint `/api/state`, `/api/score`, dan `/api/admin`. Tabel lama dan endpoint aplikasi sebelumnya tetap tersedia bagi pemanggil yang sudah menggunakannya. Data partai SICOR dimulai di tabel terpisah. Arsip dari database SQLite proyek asal dapat tetap dibuka lewat proyek asal.
 
