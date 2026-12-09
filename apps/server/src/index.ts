@@ -13,12 +13,20 @@ import { pairingRouter } from "./routes/pairing";
 import { themesRouter } from "./routes/themes";
 import { roundsRouter } from "./routes/rounds";
 import { setupSocket } from "./sockets";
+import { sicorRouter } from "./routes/sicor";
 import { requireAdmin } from "./middleware/admin";
 import { prisma } from "./lib/prisma";
 
 const app = express();
 
 if (!process.env.VERCEL && !process.env.ADMIN_PASSWORD) app.use(cors());
+const webPath = path.join(__dirname, "..", "public");
+app.get(["/", "/admin", "/juri", "/layar"], (_req, res) => {
+  res.sendFile(path.join(webPath, "index.html"));
+});
+app.use(express.static(webPath, { index: false }));
+app.use("/api", express.json({ limit: "16kb" }), sicorRouter);
+
 app.use(requireAdmin);
 app.use(express.json());
 app.get("/uploads/:id", async (req, res, next) => {
@@ -51,12 +59,6 @@ app.use("/matches", matchesRouter);
 app.use("/pairing", pairingRouter);
 app.use("/themes", themesRouter);
 app.use("/rounds", roundsRouter);
-
-const webPath = path.join(__dirname, "..", "public");
-app.use("/scoring", express.static(path.join(webPath, "scoring")));
-app.get(["/", "/admin", "/juri", "/layar"], (_req, res) => {
-  res.sendFile(path.join(webPath, "index.html"));
-});
 
 const handleError: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) {

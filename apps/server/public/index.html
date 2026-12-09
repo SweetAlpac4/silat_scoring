@@ -3,23 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Silat Scoring</title>
-  <link rel="stylesheet" href="/scoring/style.css">
-  <script src="/socket.io/socket.io.js" defer></script>
-  <script type="module" src="/scoring/app.js"></script>
+  <meta name="theme-color" content="#15191d">
+  <title>SICOR · Digital Scoring</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="/admin"><span class="mark" aria-hidden="true">S</span><span>Silat Scoring</span></a>
-    <nav aria-label="Panel">
-      <a href="/admin">Admin</a>
-      <a href="/juri">Juri &amp; Wasit</a>
-      <a href="/layar">Layar skor</a>
-    </nav>
-    <span id="connection" class="connection" role="status">Memuat</span>
-  </header>
-  <main id="app" tabindex="-1"></main>
-  <p id="notice" class="notice" role="status" hidden></p>
-  <noscript>Aktifkan JavaScript untuk menggunakan Silat Scoring.</noscript>
+  <header id="header"></header>
+  <main id="app" aria-label="Digital Scoring"></main>
+  <dialog id="dialog"></dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
 </body>
 </html>

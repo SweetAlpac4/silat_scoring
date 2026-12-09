@@ -6,8 +6,7 @@ const hosted = Boolean(process.env.VERCEL);
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
 export const requireAdmin: RequestHandler = (req, res, next) => {
-  const publicRoute = req.path === "/health" || req.path === "/juri" || req.path === "/layar"
-    || req.path.startsWith("/scoring/") || req.path.startsWith("/socket.io/")
+  const publicRoute = req.path === "/health" || req.path.startsWith("/socket.io/")
     || (req.method === "GET" && req.path.startsWith("/uploads/"))
     || (req.method === "POST" && req.path === "/pairing/claim");
   if (publicRoute || (!hosted && !password)) {

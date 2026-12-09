@@ -255,3 +255,29 @@ model ThemeImage {
   contentType String
   bytes       Bytes
 }
+
+model SicorArena {
+  id        Int      @id
+  match     Json
+  judgeKeys String[]
+}
+
+model SicorScoreEvent {
+  id      String @id @db.Uuid
+  matchId String @db.Uuid
+  ordinal BigInt @unique @default(autoincrement())
+  event   Json
+
+  @@index([matchId, ordinal])
+}
+
+model SicorResult {
+  id         String   @id @db.Uuid
+  finishedAt DateTime @default(now())
+  match      Json
+}
+
+model SicorJudgePresence {
+  seat       Int      @id
+  lastSeenAt DateTime
+}
