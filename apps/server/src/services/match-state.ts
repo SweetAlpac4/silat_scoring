@@ -18,6 +18,7 @@ export async function getMatchState(matchId: string) {
   const scoreEvents = await prisma.scoreEvent.findMany({
     where: { matchId, isVoided: false },
     orderBy: { createdAt: "asc" },
+    include: { devicePairing: { select: { judgeNumber: true } } },
   });
 
   const fouls = await prisma.foul.findMany({
@@ -30,5 +31,8 @@ export async function getMatchState(matchId: string) {
     totals[ev.corner] += ev.points;
   }
 
-  return { match, scoreEvents, fouls, totals };
+  const theme = await prisma.displayTheme.findFirst({
+    where: { tournamentId: match.tournamentId, isActive: true },
+  });
+  return { match, scoreEvents, fouls, totals, theme, serverTime: Date.now() };
 }

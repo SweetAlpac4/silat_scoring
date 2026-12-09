@@ -1,42 +1,32 @@
-import { Router } from "express";
+import { Router, Request } from "express";
 import multer from "multer";
-import path from "path";
-import crypto from "crypto";
 import { prisma } from "../lib/prisma";
 
 export const themesRouter = Router();
 
-// Simpen file ke folder uploads/, nama file di-random biar gak collision/overwrite
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, path.join(__dirname, "..", "..", "uploads")),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `${crypto.randomBytes(8).toString("hex")}${ext}`);
-  },
-});
-
 const upload = multer({
-  storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB cukup buat background image
-  fileFilter: (_req, file, cb) => {
-    const allowed = ["image/png", "image/jpeg", "image/webp"];
-    if (!allowed.includes(file.mimetype)) {
-      cb(new Error("Format file harus PNG, JPEG, atau WEBP"));
-      return;
-    }
-    cb(null, true);
-  },
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024, files: 1 },
 });
 
-// POST /themes/upload  (multipart/form-data, field name: "image")
-// Balikin URL yang siap dipakai sebagai backgroundImageUrl
-themesRouter.post("/upload", upload.single("image"), (req, res) => {
-  if (!req.file) {
-    res.status(400).json({ error: "File image wajib diupload (field name: image)" });
+function imageType(buffer: Buffer) {
+  if (buffer.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) return "image/png";
+  if (buffer.subarray(0, 3).equals(Buffer.from("ffd8ff", "hex"))) return "image/jpeg";
+  if (buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
+themesRouter.post("/upload", upload.single("image"), async (req, res) => {
+  const contentType = req.file && imageType(req.file.buffer);
+  if (!req.file || !contentType) {
+    res.status(400).json({ error: "Unggah gambar PNG, JPEG, atau WEBP." });
     return;
   }
-  const url = `/uploads/${req.file.filename}`;
-  res.status(201).json({ url });
+  const image = await prisma.themeImage.create({
+    data: { contentType, bytes: new Uint8Array(req.file.buffer) },
+    select: { id: true },
+  });
+  res.status(201).json({ url: `/uploads/${image.id}` });
 });
 
 // GET /themes?tournamentId=xxx
@@ -77,6 +67,7 @@ themesRouter.patch("/:id", async (req, res) => {
     data: req.body,
   });
   res.json(theme);
+  await publishTournamentTheme(req, theme.tournamentId);
 });
 
 // POST /themes/:id/activate — set tema ini aktif, matiin tema lain di tournament yang sama
@@ -100,11 +91,22 @@ themesRouter.post("/:id/activate", async (req, res) => {
   ]);
 
   res.json({ ...theme, isActive: true });
+  await publishTournamentTheme(req, theme.tournamentId);
 });
 
 themesRouter.delete("/:id", async (req, res) => {
-  await prisma.displayTheme.delete({ where: { id: req.params.id } });
+  const theme = await prisma.displayTheme.delete({ where: { id: req.params.id } });
   res.status(204).end();
+  if (theme.isActive) await publishTournamentTheme(req, theme.tournamentId);
 });
+
+async function publishTournamentTheme(req: Request, tournamentId: string) {
+  try {
+    const matches = await prisma.match.findMany({ where: { tournamentId }, select: { id: true } });
+    await Promise.all(matches.map(({ id }) => req.app.locals.publishState?.(id)));
+  } catch (error) {
+    console.error("[theme:update]", error);
+  }
+}
 
 export default themesRouter;

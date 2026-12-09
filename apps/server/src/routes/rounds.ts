@@ -16,8 +16,9 @@ roundsRouter.get("/", async (req, res) => {
 // POST /rounds  { matchId, number, durationSeconds? }
 roundsRouter.post("/", async (req, res) => {
   const { matchId, number, durationSeconds } = req.body;
-  if (!matchId || !number) {
-    res.status(400).json({ error: "matchId dan number wajib diisi" });
+  if (!matchId || !Number.isInteger(number) || number < 1 ||
+      (durationSeconds !== undefined && (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 3600))) {
+    res.status(400).json({ error: "Isi pertandingan, nomor babak positif, dan durasi 1–3600 detik" });
     return;
   }
 
@@ -25,6 +26,7 @@ roundsRouter.post("/", async (req, res) => {
     data: { matchId, number, durationSeconds },
   });
   res.status(201).json(round);
+  void req.app.locals.publishState?.(matchId);
 });
 
 export default roundsRouter;

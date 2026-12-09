@@ -1,7 +1,12 @@
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 
-const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-jangan-dipakai-production";
+function jwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (secret) return secret;
+  if (process.env.VERCEL) throw new Error("JWT_SECRET belum dikonfigurasi");
+  return "dev-secret-jangan-dipakai-production";
+}
 
 // Token buat QR code — one-time claim, jadi cukup random string biasa
 export function generatePairingToken(): string {
@@ -17,9 +22,9 @@ export interface PairingJwtPayload {
 
 // JWT ini yang dipegang tablet setelah claim, dipakai buat auth socket & REST selanjutnya
 export function signPairingJwt(payload: PairingJwtPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: "12h" });
+  return jwt.sign(payload, jwtSecret(), { expiresIn: "12h" });
 }
 
 export function verifyPairingJwt(token: string): PairingJwtPayload {
-  return jwt.verify(token, JWT_SECRET) as PairingJwtPayload;
+  return jwt.verify(token, jwtSecret()) as PairingJwtPayload;
 }

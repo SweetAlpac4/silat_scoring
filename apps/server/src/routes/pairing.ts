@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
 import { generatePairingToken, signPairingJwt } from "../services/pairing";
+import QRCode from "qrcode";
 import { DeviceRole } from "@prisma/client";
 
 export const pairingRouter = Router();
@@ -20,7 +21,7 @@ pairingRouter.post("/generate", async (req, res) => {
     return;
   }
 
-  if (role === "JUDGE" && !judgeNumber) {
+  if (role === "JUDGE" && (!Number.isInteger(judgeNumber) || judgeNumber < 1)) {
     res.status(400).json({ error: "judgeNumber wajib diisi kalau role JUDGE" });
     return;
   }
@@ -83,11 +84,36 @@ pairingRouter.post("/claim", async (req, res) => {
 
   res.json({
     token,
+    pairingId: updated.id,
     role: updated.role,
     matchId: updated.matchId,
     judgeNumber: updated.judgeNumber,
     deviceLabel: updated.deviceLabel,
   });
+});
+
+// Render pairing QR locally so LAN devices do not need internet access.
+pairingRouter.get("/qr", async (req, res) => {
+  const { data } = req.query;
+  if (typeof data !== "string" || data.length > 400) {
+    res.status(400).json({ error: "Tautan pairing tidak valid" });
+    return;
+  }
+  let link: URL;
+  try {
+    link = new URL(data);
+  } catch {
+    res.status(400).json({ error: "Tautan pairing tidak valid" });
+    return;
+  }
+  if (!["http:", "https:"].includes(link.protocol) || !["/juri", "/layar"].includes(link.pathname)
+      || !/^#pair=[a-f0-9]{32}$/.test(link.hash)) {
+    res.status(400).json({ error: "Tautan pairing tidak valid" });
+    return;
+  }
+
+  const image = await QRCode.toBuffer(link.href, { width: 240, margin: 2 });
+  res.set("Cache-Control", "no-store").type("png").send(image);
 });
 
 // Admin monitoring: lihat semua device yang ke-pairing ke sebuah match
@@ -109,6 +135,7 @@ pairingRouter.patch("/:id", async (req, res) => {
     where: { id: req.params.id },
     data: { isActive, deviceLabel },
   });
+  if (!pairing.isActive) req.app.locals.disconnectPairing?.(pairing.id);
   res.json(pairing);
 });
 

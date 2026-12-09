@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { Server, Socket } from "socket.io";
 import { prisma } from "../lib/prisma";
 import { verifyPairingJwt, PairingJwtPayload } from "../services/pairing";
@@ -15,13 +16,6 @@ function matchRoom(matchId: string) {
   return `match:${matchId}`;
 }
 
-async function broadcastState(io: Server, matchId: string) {
-  const state = await getMatchState(matchId);
-  if (state) {
-    io.to(matchRoom(matchId)).emit("state:update", state);
-  }
-}
-
 // Aturan transisi round yang valid — dari status apa, boleh pindah ke aksi apa.
 // Ini yang bikin server "nolak" tombol yang dipencet di kondisi gak masuk akal,
 // bukan cuma nurut apapun yang dikirim client.
@@ -31,7 +25,58 @@ const ALLOWED_FROM: Record<"start" | "pause" | "end", Array<"PENDING" | "ONGOING
   end: ["ONGOING", "PAUSED"],
 };
 
+async function lockMatch(tx: Prisma.TransactionClient, matchId: string) {
+  await tx.$queryRaw`SELECT id FROM "Match" WHERE id = ${matchId} FOR UPDATE`;
+}
+
 export function setupSocket(io: Server) {
+  // Keep snapshots in emission order when judges submit at the same time.
+  const pendingSnapshots = new Map<string, Promise<void>>();
+  const hosted = Boolean(process.env.VERCEL);
+  const lastSnapshots = new Map<string, string>();
+  const observedMatches = new Set<string>();
+  let refreshTimer: ReturnType<typeof setInterval> | undefined;
+
+  function publishState(matchId: string, target = matchRoom(matchId), onlyChanges = false) {
+    const priorSnapshot = pendingSnapshots.get(matchId) ?? Promise.resolve();
+    const snapshot = priorSnapshot.then(async () => {
+      const state = await getMatchState(matchId);
+      if (!state) return;
+      if (hosted && target === matchRoom(matchId) && observedMatches.has(matchId)) {
+        const { serverTime: _serverTime, ...data } = state;
+        const snapshot = JSON.stringify(data);
+        if (onlyChanges && lastSnapshots.get(matchId) === snapshot) return;
+        lastSnapshots.set(matchId, snapshot);
+      }
+      io.to(target).emit("state:update", state);
+    }).catch((err) => console.error("[state:update]", err));
+
+    pendingSnapshots.set(matchId, snapshot);
+    return snapshot.finally(() => {
+      if (pendingSnapshots.get(matchId) === snapshot) pendingSnapshots.delete(matchId);
+    });
+  }
+
+  function observeMatch(matchId: string) {
+    if (!hosted) return;
+    observedMatches.add(matchId);
+    refreshTimer ??= setInterval(() => {
+      for (const id of observedMatches) {
+        if (!pendingSnapshots.has(id)) void publishState(id, matchRoom(id), true);
+      }
+    }, 1200);
+  }
+
+  function stopObserving(matchId: string) {
+    if (!hosted || io.sockets.adapter.rooms.has(matchRoom(matchId))) return;
+    lastSnapshots.delete(matchId);
+    observedMatches.delete(matchId);
+    if (observedMatches.size === 0) {
+      clearInterval(refreshTimer);
+      refreshTimer = undefined;
+    }
+  }
+
   io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     if (!token) {
@@ -47,26 +92,49 @@ export function setupSocket(io: Server) {
       return;
     }
 
-    const pairing = await prisma.devicePairing.findUnique({ where: { id: payload.pairingId } });
-    if (!pairing || !pairing.isActive) {
-      next(new Error("Pairing tidak aktif"));
-      return;
-    }
+    try {
+      const pairing = await prisma.devicePairing.findUnique({ where: { id: payload.pairingId } });
+      if (!pairing?.isActive) {
+        next(new Error("Pairing tidak aktif"));
+        return;
+      }
 
-    (socket as AuthedSocket).data.pairing = payload;
-    next();
+      (socket as AuthedSocket).data.pairing = payload;
+      next();
+    } catch (error) {
+      console.error("[pairing:connect]", error);
+      next(new Error("Server gagal memeriksa pairing"));
+    }
   });
 
   io.on("connection", (socket: Socket) => {
     const s = socket as AuthedSocket;
-    const { matchId, role, pairingId, judgeNumber } = s.data.pairing as any;
+    const { matchId, role, pairingId, judgeNumber } = s.data.pairing;
 
-    s.join(matchRoom(matchId));
+    s.join([matchRoom(matchId), `pairing:${pairingId}`]);
+    observeMatch(matchId);
+    if (hosted) {
+      s.use(async (_packet, next) => {
+        try {
+          const active = await prisma.devicePairing.findFirst({
+            where: { id: pairingId, isActive: true },
+            select: { id: true },
+          });
+          if (!active) {
+            s.disconnect(true);
+            return;
+          }
+          next();
+        } catch (error) {
+          console.error("[pairing:check]", error);
+          next(new Error("Server gagal memeriksa pairing"));
+        }
+      });
+      s.on("error", (error) => console.error("[socket]", error));
+    }
     console.log(`[socket] ${role}${judgeNumber ? " #" + judgeNumber : ""} connect ke match ${matchId}`);
 
-    getMatchState(matchId).then((state) => {
-      if (state) s.emit("state:update", state);
-    });
+    void publishState(matchId, s.id);
 
     // ---------------- score:submit (role: JUDGE) ----------------
     s.on("score:submit", async (payload, ack) => {
@@ -84,46 +152,45 @@ export function setupSocket(io: Server) {
 
         const existing = await prisma.scoreEvent.findUnique({ where: { clientEventId } });
         if (existing) {
+          if (existing.devicePairingId !== pairingId || existing.matchId !== matchId) {
+            ack?.({ ok: false, error: "ID pengiriman sudah dipakai" });
+            return;
+          }
           ack?.({ ok: true, scoreEvent: existing, duplicate: true });
           return;
         }
 
-        const match = await prisma.match.findUnique({
-          where: { id: matchId },
-          include: { ruleSet: true },
+        const result = await prisma.$transaction(async (tx) => {
+          await lockMatch(tx, matchId);
+          const match = await tx.match.findUnique({
+            where: { id: matchId },
+            include: { ruleSet: true },
+          });
+          if (!match) return { ok: false, error: "Pertandingan tidak ditemukan" };
+          if (match.status === "FINISHED") return { ok: false, error: "Pertandingan sudah selesai" };
+
+          const round = await tx.round.findFirst({ where: { id: roundId, matchId } });
+          if (!round) return { ok: false, error: "Babak tidak ditemukan" };
+          if (round.status !== "ONGOING") return { ok: false, error: "Babak belum berjalan" };
+
+          const points = calculatePoints(technique, match.ruleSet);
+          const scoreEvent = await tx.scoreEvent.create({
+            data: { matchId, roundId, devicePairingId: pairingId, corner, technique, points, clientEventId },
+          });
+          return { ok: true, scoreEvent };
         });
-        if (!match) {
-          ack?.({ ok: false, error: "Match tidak ditemukan" });
-          return;
-        }
-        if (match.status === "FINISHED") {
-          ack?.({ ok: false, error: "Match sudah selesai, tidak bisa submit skor" });
-          return;
-        }
-
-        const round = await prisma.round.findUnique({ where: { id: roundId } });
-        if (!round) {
-          ack?.({ ok: false, error: "Round tidak ditemukan" });
-          return;
-        }
-        if (round.status !== "ONGOING") {
-          ack?.({ ok: false, error: `Round belum berjalan (status: ${round.status}), gak bisa submit skor` });
-          return;
-        }
-
-        const points = calculatePoints(technique, match.ruleSet);
-
-        const scoreEvent = await prisma.scoreEvent.create({
-          data: { matchId, roundId, devicePairingId: pairingId, corner, technique, points, clientEventId },
-        });
-
-        ack?.({ ok: true, scoreEvent });
-        await broadcastState(io, matchId);
+        ack?.(result);
+        if (!result.ok) return;
+        await publishState(matchId);
       } catch (err: any) {
         if (err?.code === "P2002") {
           const existing = await prisma.scoreEvent.findUnique({
             where: { clientEventId: payload?.clientEventId },
           });
+          if (existing?.devicePairingId !== pairingId || existing.matchId !== matchId) {
+            ack?.({ ok: false, error: "ID pengiriman sudah dipakai" });
+            return;
+          }
           ack?.({ ok: true, scoreEvent: existing, duplicate: true });
           return;
         }
@@ -145,18 +212,20 @@ export function setupSocket(io: Server) {
           return;
         }
 
-        const scoreEvent = await prisma.scoreEvent.update({
-          where: { id: scoreEventId },
-          data: { isVoided: true, voidedAt: new Date(), voidedReason: reason },
-        });
-
-        await writeAudit({
-          matchId, actorRole: role, actorPairingId: pairingId,
-          action: "SCORE_VOID", payload: { scoreEventId, reason },
+        const scoreEvent = await prisma.$transaction(async (tx) => {
+          const result = await tx.scoreEvent.update({
+            where: { id: scoreEventId, matchId, isVoided: false },
+            data: { isVoided: true, voidedAt: new Date(), voidedReason: reason },
+          });
+          await writeAudit({
+            matchId, actorRole: role, actorPairingId: pairingId,
+            action: "SCORE_VOID", payload: { scoreEventId, reason },
+          }, tx);
+          return result;
         });
 
         ack?.({ ok: true, scoreEvent });
-        await broadcastState(io, matchId);
+        await publishState(matchId);
       } catch (err) {
         console.error("[score:void] error:", err);
         ack?.({ ok: false, error: "Gagal void skor" });
@@ -170,8 +239,8 @@ export function setupSocket(io: Server) {
 
     async function handleRoundTransition(action: "start" | "pause" | "end", payload: any, ack: any) {
       try {
-        if (role !== "REFEREE") {
-          ack?.({ ok: false, error: "Cuma REFEREE yang boleh kontrol round" });
+        if (role !== "REFEREE" && role !== "ADMIN") {
+          ack?.({ ok: false, error: "Hanya admin atau wasit yang boleh mengontrol babak" });
           return;
         }
         const { roundId } = payload || {};
@@ -191,7 +260,7 @@ export function setupSocket(io: Server) {
         }
 
         const round = await prisma.round.findUnique({ where: { id: roundId } });
-        if (!round) {
+        if (!round || round.matchId !== matchId) {
           ack?.({ ok: false, error: "Round tidak ditemukan" });
           return;
         }
@@ -205,23 +274,56 @@ export function setupSocket(io: Server) {
         }
 
         const statusMap = { start: "ONGOING", pause: "PAUSED", end: "FINISHED" } as const;
-        const data: any = { status: statusMap[action] };
+        const now = new Date();
+        const elapsedMilliseconds = round.resumedAt
+          ? Math.min(round.durationSeconds * 1000,
+            round.elapsedMilliseconds + Math.max(0, now.getTime() - round.resumedAt.getTime()))
+          : round.elapsedMilliseconds;
 
-        // startedAt cuma di-set sekali (pertama kali PENDING -> ONGOING).
-        // Kalau resume dari PAUSED, startedAt lama dipertahankan, gak di-reset.
-        if (action === "start" && !round.startedAt) data.startedAt = new Date();
-        if (action === "pause") data.pausedAt = new Date();
-        if (action === "end") data.endedAt = new Date();
+        const updated = await prisma.$transaction(async (tx) => {
+          // Serializes round changes for the same match across devices.
+          await lockMatch(tx, matchId);
+          const current = await tx.match.findUniqueOrThrow({ where: { id: matchId } });
+          if (current.status === "FINISHED") return null;
+          const byNumber = { number: "asc" } as const;
+          const active = await tx.round.findFirst({
+            where: { matchId, status: { in: ["ONGOING", "PAUSED"] } },
+            orderBy: byNumber,
+          });
+          const currentRound = active ?? await tx.round.findFirst({
+            where: { matchId, status: "PENDING" },
+            orderBy: byNumber,
+          });
+          if (!currentRound || currentRound.id !== roundId || currentRound.status !== round.status) return null;
 
-        const updated = await prisma.round.update({ where: { id: roundId }, data });
-
-        await writeAudit({
-          matchId, actorRole: role, actorPairingId: pairingId,
-          action: `ROUND_${action.toUpperCase()}`, payload: { roundId },
+          const result = await tx.round.update({
+            where: { id: roundId, status: round.status },
+            data: {
+              status: statusMap[action],
+              startedAt: action === "start" ? round.startedAt ?? now : undefined,
+              resumedAt: action === "start" ? now : null,
+              elapsedMilliseconds,
+              pausedAt: action === "pause" ? now : undefined,
+              endedAt: action === "end" ? now : undefined,
+            },
+          });
+          await tx.match.update({
+            where: { id: matchId },
+            data: { status: action === "start" ? "ONGOING" : "PAUSED" },
+          });
+          await writeAudit({
+            matchId, actorRole: role, actorPairingId: pairingId,
+            action: `ROUND_${action.toUpperCase()}`, payload: { roundId },
+          }, tx);
+          return result;
         });
+        if (!updated) {
+          ack?.({ ok: false, error: "Kontrol hanya tersedia untuk babak aktif atau babak berikutnya" });
+          return;
+        }
 
         ack?.({ ok: true, round: updated });
-        await broadcastState(io, matchId);
+        await publishState(matchId);
       } catch (err) {
         console.error(`[round:${action}] error:`, err);
         ack?.({ ok: false, error: `Gagal ${action} round` });
@@ -247,6 +349,10 @@ export function setupSocket(io: Server) {
         }
 
         const { corner, type, note, roundId } = payload || {};
+        if (roundId && !await prisma.round.findFirst({ where: { id: roundId, matchId } })) {
+          ack?.({ ok: false, error: "Babak tidak ditemukan" });
+          return;
+        }
         if (!corner || !type) {
           ack?.({ ok: false, error: "corner dan type wajib diisi" });
           return;
@@ -262,7 +368,7 @@ export function setupSocket(io: Server) {
         });
 
         ack?.({ ok: true, foul });
-        await broadcastState(io, matchId);
+        await publishState(matchId);
       } catch (err) {
         console.error("[foul:issue] error:", err);
         ack?.({ ok: false, error: "Gagal mencatat foul" });
@@ -272,8 +378,8 @@ export function setupSocket(io: Server) {
     // ---------------- match:finish (role: REFEREE) ----------------
     s.on("match:finish", async (payload, ack) => {
       try {
-        if (role !== "REFEREE") {
-          ack?.({ ok: false, error: "Cuma REFEREE yang boleh finish match" });
+        if (role !== "REFEREE" && role !== "ADMIN") {
+          ack?.({ ok: false, error: "Hanya admin atau wasit yang boleh menetapkan hasil" });
           return;
         }
 
@@ -293,18 +399,30 @@ export function setupSocket(io: Server) {
           return;
         }
 
-        const match = await prisma.match.update({
-          where: { id: matchId },
-          data: { status: "FINISHED", winner },
+        const match = await prisma.$transaction(async (tx) => {
+          await lockMatch(tx, matchId);
+          const active = await tx.round.findFirst({
+            where: { matchId, status: { in: ["ONGOING", "PAUSED"] } },
+          });
+          if (active) return null;
+          const result = await tx.match.updateMany({
+            where: { id: matchId, status: { not: "FINISHED" } },
+            data: { status: "FINISHED", winner },
+          });
+          if (!result.count) return null;
+          await writeAudit({
+            matchId, actorRole: role, actorPairingId: pairingId,
+            action: "MATCH_FINISH", payload: { winner },
+          }, tx);
+          return tx.match.findUniqueOrThrow({ where: { id: matchId } });
         });
-
-        await writeAudit({
-          matchId, actorRole: role, actorPairingId: pairingId,
-          action: "MATCH_FINISH", payload: { winner },
-        });
+        if (!match) {
+          ack?.({ ok: false, error: "Akhiri babak aktif sebelum menetapkan hasil" });
+          return;
+        }
 
         ack?.({ ok: true, match });
-        await broadcastState(io, matchId);
+        await publishState(matchId);
       } catch (err) {
         console.error("[match:finish] error:", err);
         ack?.({ ok: false, error: "Gagal finish match" });
@@ -313,14 +431,23 @@ export function setupSocket(io: Server) {
 
     // ---------------- heartbeat (semua role) ----------------
     s.on("heartbeat", async () => {
-      await prisma.devicePairing.update({
-        where: { id: pairingId },
-        data: { lastHeartbeatAt: new Date() },
-      });
+      try {
+        await prisma.devicePairing.update({
+          where: { id: pairingId },
+          data: { lastHeartbeatAt: new Date() },
+        });
+      } catch (error) {
+        console.error("[heartbeat]", error);
+      }
     });
 
     s.on("disconnect", () => {
+      stopObserving(matchId);
       console.log(`[socket] ${role}${judgeNumber ? " #" + judgeNumber : ""} disconnect dari match ${matchId}`);
     });
   });
+  return {
+    publishState,
+    disconnectPairing: (pairingId: string) => io.in(`pairing:${pairingId}`).disconnectSockets(true),
+  };
 }

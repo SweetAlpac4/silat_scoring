@@ -150,6 +150,8 @@ model Round {
   startedAt       DateTime?
   pausedAt        DateTime?
   endedAt         DateTime?
+  elapsedMilliseconds Int @default(0)
+  resumedAt       DateTime?
 
   scoreEvents ScoreEvent[]
   fouls       Foul[]
@@ -246,4 +248,10 @@ model DisplayTheme {
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
   @@index([tournamentId])
+}
+
+model ThemeImage {
+  id          String @id @default(cuid())
+  contentType String
+  bytes       Bytes
 }
