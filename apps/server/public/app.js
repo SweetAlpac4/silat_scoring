@@ -12,7 +12,6 @@ const actions = [
 const statusNames = { ready: 'Siap dimulai', running: 'Sedang berjalan', paused: 'Dijeda', elapsed: 'Waktu habis', final: 'Partai selesai' };
 const labels = { pending: 'Menunggu', approved: 'Sah', confirmed: 'Konfirmasi', rejected: 'Dibatalkan' };
 const icons = {
-  brand: '<path d="M18 5H9a3 3 0 0 0 0 6h6a3.5 3.5 0 0 1 0 7H5M5 18l3-3M18 5l-3 3"/>',
   play: '<path d="m9 5 11 7-11 7z" fill="currentColor" stroke="none"/>',
   pause: '<path d="M9 5v14M15 5v14" stroke-width="2.8"/>',
   next: '<path d="m6 5 10 7-10 7z" fill="currentColor" stroke="none"/><path d="M19 5v14"/>',
@@ -28,6 +27,7 @@ const icons = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 const icon = (name, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
+const emblem = (label = '') => `<span class="brand-emblem"><img src="/brand/tapak-suci-ar-raniry.jpg" alt="${label}" width="740" height="1600" decoding="async"></span>`;
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const colorName = (side) => side === 'yellow' ? 'Kuning' : 'Biru';
 const pointLabel = (value) => value > 0 ? `+${value}` : String(value).replace('-', '−');
@@ -84,8 +84,8 @@ function link(path, label, glyph) {
   const active = location.pathname === path;
   return `<a href="${path}" class="nav-link${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''}>${icon(glyph, 16)}${label}</a>`;
 }
-header.innerHTML = `<div class="topbar"><a class="brand" href="/" aria-label="Beranda SICOR"><span class="brand-mark">${icon('brand', 22)}</span><span>SICOR<small>DIGITAL SCORING</small></span></a>
-  <nav aria-label="Navigasi ruang">${link('/admin', 'Dewan', 'grid')}${link('/juri', 'Juri', 'tablet')}${link('/layar', 'Layar', 'screen')}</nav>
+header.innerHTML = `<div class="topbar"><a class="brand" href="/" aria-label="Beranda SICOR">${emblem()}<span>SICOR<small>Tapak Suci</small></span></a>
+  <nav aria-label="Navigasi ruang">${link('/admin', 'Meja Dewan', 'grid')}${link('/juri', 'Tablet Juri', 'tablet')}${link('/layar', 'Layar Arena', 'screen')}</nav>
   <div id="connection" class="connection" role="status"></div></div>`;
 document.body.dataset.view = view;
 
@@ -129,15 +129,6 @@ function clockText() {
   const seconds = secondsLeft();
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
-const ledPatterns = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
-function ledDigits(value) {
-  return [...value].map((digit) => {
-    if (digit === ':') return '<span class="led-colon"></span>';
-    const active = digit === '−' ? 'g' : (ledPatterns[Number(digit)] || '');
-    return `<span class="led-digit">${[...'abcdefg'].map((segment) =>
-      `<i class="led-segment seg-${segment}${active.includes(segment) ? ' lit' : ''}"></i>`).join('')}</span>`;
-  }).join('');
-}
 function scoreText(score) {
   return `${score < 0 ? '−' : ''}${String(Math.abs(score)).padStart(2, '0')}`;
 }
@@ -151,7 +142,7 @@ function tick() {
     if (clock && clock.dataset.arenaClock !== time) {
       clock.dataset.arenaClock = time;
       clock.setAttribute('aria-label', time);
-      clock.innerHTML = `<span class="led-display" aria-hidden="true">${ledDigits(time)}</span>`;
+      clock.textContent = time;
     }
     const progress = document.querySelector('[data-clock-progress]');
     if (progress) progress.value = remainingTime();
@@ -175,24 +166,37 @@ function updateConnection() {
   }
 }
 function home() {
-  return `<section class="landing"><div class="landing-hero"><div class="landing-main">
-    <h1>Digital Scoring<br><em>Tapak Suci</em></h1>
-    <p>Pilih ruang sesuai perangkat yang digunakan di arena.</p></div><div class="hero-court" aria-hidden="true"><i></i><i></i></div></div>
-    <div class="role-cards">${[
-      ['/admin', 'grid', 'Meja Dewan', 'Kendalikan timer, tinjau input juri, dan tetapkan hasil.'],
-      ['/juri', 'tablet', 'Tablet Juri', 'Masukkan poin dan penalti dari perangkat juri.'],
-      ['/layar', 'screen', 'Layar Arena', 'Tampilkan skor resmi dan waktu pertandingan secara langsung.'],
-    ].map(([path, glyph, title, text]) => `<a class="panel role-card" href="${path}"><span class="role-icon">${icon(glyph, 23)}</span><div><h2>${title}</h2><p>${text}</p></div><span class="role-link">${icon('arrow', 19)}</span></a>`).join('')}</div></section>`;
+  return `<section class="landing" aria-labelledby="home-title">
+    <div class="landing-hero">
+      <div class="landing-main">
+        <p class="hero-organizer">${emblem()} <span>UKM Tapak Suci<br>UIN Ar-Raniry</span></p>
+        <h1 id="home-title">Digital Scoring<br><em>Tapak Suci</em></h1>
+        <p class="hero-copy">Penilaian pertandingan dari meja dewan dan tablet juri, dengan skor langsung di layar arena.</p>
+        <a class="button hero-button" href="/admin">Buka Meja Dewan ${icon('arrow', 18)}</a>
+      </div>
+      <div class="hero-art"><img src="/brand/maskot-tapak-suci.jpg" alt="Maskot elang Tapak Suci" width="1213" height="1600" fetchpriority="high"></div>
+    </div>
+    <div class="role-cards" aria-label="Ruang penilaian">${[
+      ['/admin', 'grid', 'Meja Dewan', 'Atur partai, tinjau nilai, dan kunci hasil.'],
+      ['/juri', 'tablet', 'Tablet Juri', 'Pilih posisi juri untuk memasukkan nilai dan penalti.'],
+      ['/layar', 'screen', 'Layar Arena', 'Tampilkan skor resmi, timer, dan hasil.'],
+    ].map(([path, glyph, title, text]) => `<a class="panel role-card" href="${path}"><span class="role-icon">${icon(glyph, 23)}</span><div><h2>${title}</h2><p>${text}</p></div><span class="role-link">${icon('arrow', 19)}</span></a>`).join('')}</div>
+  </section>`;
 }
 function login() {
   const seatField = view === 'judge'
     ? `<label>Posisi juri<select name="seat">${[1, 2, 3, 4].map((seat) => `<option value="${seat}"${judgeSeat === String(seat) ? ' selected' : ''}>Juri ${seat}</option>`).join('')}</select></label>`
     : '';
-  return `<section class="panel login"><span class="role-icon">${icon(view === 'admin' ? 'grid' : 'tablet', 24)}</span>
-    <h1>${view === 'admin' ? 'Meja Dewan' : 'Tablet Juri'}</h1>
-    <p>${view === 'admin' ? 'Masukkan kode akses meja dewan.' : 'Gunakan kode atau tautan tablet dari meja dewan.'}</p>
-    <form id="access">${seatField}<label>Kode akses<input name="code" type="password" required maxlength="30" autocomplete="off"></label><button class="button primary">Masuk</button></form>
-    <p id="access-error" class="error" role="alert"></p></section>`;
+  const title = view === 'admin' ? 'Meja Dewan' : 'Tablet Juri';
+  const guidance = view === 'admin' ? 'Masukkan kode akses meja dewan.' : 'Pilih posisi juri dan masukkan kode akses.';
+  return `<section class="login" aria-labelledby="login-title">
+    <div class="login-brand">${emblem('Lambang UKM Tapak Suci UIN Ar-Raniry')}<div><strong>SICOR</strong><span>Tapak Suci · UIN Ar-Raniry</span></div></div>
+    <div class="login-content"><span class="role-icon">${icon(view === 'admin' ? 'grid' : 'tablet', 24)}</span>
+      <h1 id="login-title">${title}</h1><p>${guidance}</p>
+      <form id="access">${seatField}<label>Kode akses<input name="code" type="password" required maxlength="30" autocomplete="off"></label><button class="button primary">Masuk ${icon('arrow', 17)}</button></form>
+      <p id="access-error" class="error" role="alert"></p>
+    </div>
+  </section>`;
 }
 function fighter(side) {
   const athlete = state.match[side];
@@ -222,7 +226,7 @@ function arenaCorner(side, bumped) {
     <div class="arena-score-face">
       <h2 class="arena-side-label"><i aria-hidden="true"></i>${colorName(side)}</h2>
       <div class="arena-score-window">
-        <strong class="arena-score${bumped ? ' score-updated' : ''}" role="img" aria-label="${score[side]}"><span class="led-display" aria-hidden="true">${ledDigits(value)}</span></strong>
+        <strong class="arena-score${bumped ? ' score-updated' : ''}" role="img" aria-label="${score[side]}">${value}</strong>
       </div>
     </div>
     <div class="arena-nameplate">
@@ -244,7 +248,7 @@ function publicScreen() {
   const board = `<section class="arena-display">
     <div class="arena-cabinet">
       <header class="arena-masthead">
-        <div class="arena-identity"><h1>${esc(match.title)}</h1><p>${esc(match.category)}</p></div>
+        <div class="arena-identity">${emblem('Lambang Tapak Suci')}<div><h1>${esc(match.title)}</h1><p>${esc(match.category)}</p></div></div>
         <div class="arena-meta"><strong>${esc(match.arena)}</strong><span>Partai <b>${esc(match.number)}</b></span></div>
       </header>
       <div class="arena-board" data-digits="${digits}">
@@ -252,7 +256,7 @@ function publicScreen() {
         <div class="arena-center">
           <div class="arena-round"><span>Babak</span><strong>${match.round}<small> / ${match.rounds}</small></strong></div>
           <div class="arena-clock">
-            ${finished ? '<strong class="arena-final">Hasil akhir</strong>' : `<strong class="arena-clock-time" role="img" aria-label="${time}" data-arena-clock="${time}"><span class="led-display" aria-hidden="true">${ledDigits(time)}</span></strong>
+            ${finished ? '<strong class="arena-final">Hasil akhir</strong>' : `<strong class="arena-clock-time" role="img" aria-label="${time}" data-arena-clock="${time}">${time}</strong>
               <progress data-clock-progress max="${match.duration * 1000}" value="${remainingTime()}" aria-hidden="true"></progress>`}
           </div>
           <div class="arena-status ${phase}" role="status"><i aria-hidden="true"></i><span>${status}</span></div>
@@ -313,7 +317,7 @@ function adminDesk() {
     ].filter(([show]) => show).map(([, cmd, label, primary]) => `<button class="button ${primary ? 'primary' : 'outline'}" data-command="${cmd}" ${connected ? '' : 'disabled'}>${icon(({ start: 'play', pause: 'pause', next: 'next', finish: 'check' })[cmd], 16)}${label}</button>`).join('')}</div></div>
     </section>
     <aside class="panel device-panel"><div class="panel-top"><div><div class="eyebrow">JARINGAN ARENA</div><h2>Tablet juri</h2></div><span class="count">${state.devices.filter((device) => device.connected).length}/${state.devices.length}</span></div>
-    ${devices()}<p class="device-note">Bagikan tautan berbeda untuk tiap tablet. Buka dari satu jaringan dengan laptop admin.</p></aside>
+    ${devices()}<p class="device-note">Bagikan tautan sesuai posisi juri.</p></aside>
     </div>
     <div class="desk-grid lower">
     <section class="panel activity"><div class="panel-top"><div><div class="eyebrow">PENILAIAN</div><h2>${section === 'pending' ? 'Tinjauan input' : 'Aktivitas partai'}</h2></div><div class="switcher"><button data-section="desk" class="${section === 'desk' ? 'selected' : ''}">Terbaru</button><button data-section="all" class="${section === 'all' ? 'selected' : ''}">Semua</button><button data-section="pending" class="${section === 'pending' ? 'selected' : ''}">Menunggu <b>${pending.length}</b></button></div></div>
@@ -353,7 +357,7 @@ function render() {
   else if (accessRequired && !state) {
     app.innerHTML = login();
     document.querySelector('#access-error').textContent = errorMessage;
-  } else if (!state) app.innerHTML = '<section class="arena-waiting"><h1>Menunggu server arena</h1><p>Layar akan terbuka saat server terhubung.</p><a href="/">Beranda SICOR</a></section>';
+  } else if (!state) app.innerHTML = `<section class="arena-waiting">${emblem('Lambang Tapak Suci')}<h1>Menunggu server arena</h1><p>Layar akan terbuka saat server terhubung.</p><a href="/">Beranda SICOR</a></section>`;
   else app.innerHTML = ({ screen: publicScreen, judge: judgeDesk, admin: adminDesk })[view]();
   tick();
 }
