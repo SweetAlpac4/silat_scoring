@@ -23,8 +23,13 @@ function adminKey(input: string) {
   return Boolean(configured && matchesKey(input, configured));
 }
 
-function seatFor(input: string, arena: SicorArena) {
-  return arena.judgeKeys.findIndex((key) => matchesKey(input, key)) + 1;
+function seatFor(input: string, requestedSeat: string | undefined, arena: SicorArena) {
+  const issuedSeat = arena.judgeKeys.findIndex((key) => matchesKey(input, key)) + 1;
+  if (issuedSeat) return issuedSeat;
+  if (process.env.SICOR_SHARED_JUDGE_CODE !== "1" || !adminKey(input) || !/^[1-4]$/.test(requestedSeat ?? "")) {
+    return 0;
+  }
+  return Number(requestedSeat);
 }
 
 function localAddresses() {
@@ -120,7 +125,7 @@ sicorRouter.get("/state", async (req, res) => {
   const arena = await ensureArena();
   let role: Role = view === "admin" ? "admin" : null;
   if (view === "judge") {
-    const seat = seatFor(key, arena);
+    const seat = seatFor(key, req.get("x-sicor-seat"), arena);
     if (!seat) throw new Problem(401, "Kode akses tidak cocok.");
     const now = new Date();
     await prisma.$executeRaw`
@@ -143,7 +148,7 @@ sicorRouter.post("/score", async (req, res) => {
   }
 
   const initial = await ensureArena();
-  const seat = seatFor(key, initial);
+  const seat = seatFor(key, req.get("x-sicor-seat"), initial);
   if (!seat) throw new Problem(401, "Kode juri diperlukan.");
   const event = await prisma.$transaction(async (db) => {
     const arena = await lockArena(db);

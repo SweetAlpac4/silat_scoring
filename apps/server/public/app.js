@@ -38,11 +38,21 @@ const formatDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeS
 function getStorage(slot) {
   try { return localStorage.getItem(slot); } catch { return null; }
 }
-let key = accessRequired ? location.hash.slice(1) || getStorage(keySlot) || '' : '';
+const judgeSeatSlot = 'sicor:judge-seat';
+let judgeSeat = '';
+if (view === 'judge') {
+  try {
+    if (location.hash) sessionStorage.removeItem(judgeSeatSlot);
+    else judgeSeat = sessionStorage.getItem(judgeSeatSlot) || '';
+  } catch { /* The seat still works for this session. */ }
+}
+const accessSlot = () => judgeSeat ? `${keySlot}:${judgeSeat}` : keySlot;
+let key = accessRequired ? location.hash.slice(1) || getStorage(accessSlot()) || '' : '';
 if (location.hash && accessRequired) history.replaceState(null, '', location.pathname);
-const queueSlot = () => `sicor:queue:${key}`;
-const failedSlot = () => `sicor:conflicts:${key}`;
-const cacheSlot = () => `sicor:last:${view}:${key}`;
+const scope = () => judgeSeat ? `${key}:${judgeSeat}` : key;
+const queueSlot = () => `sicor:queue:${scope()}`;
+const failedSlot = () => `sicor:conflicts:${scope()}`;
+const cacheSlot = () => `sicor:last:${view}:${scope()}`;
 function loadList(slot) {
   try { return JSON.parse(getStorage(slot) || '[]'); } catch { return []; }
 }
@@ -82,7 +92,9 @@ document.body.dataset.view = view;
 async function request(path, payload) {
   const response = await fetch(path, {
     method: payload ? 'POST' : 'GET',
-    headers: { 'X-SICOR-Key': key, 'X-SICOR-View': view, ...(payload && { 'Content-Type': 'application/json' }) },
+    headers: { 'X-SICOR-Key': key, 'X-SICOR-View': view,
+      ...(judgeSeat && { 'X-SICOR-Seat': judgeSeat }),
+      ...(payload && { 'Content-Type': 'application/json' }) },
     ...(payload && { body: JSON.stringify(payload) }),
     signal: AbortSignal.timeout(2600),
     cache: 'no-store',
@@ -173,10 +185,13 @@ function home() {
     ].map(([path, glyph, title, text]) => `<a class="panel role-card" href="${path}"><span class="role-icon">${icon(glyph, 23)}</span><div><h2>${title}</h2><p>${text}</p></div><span class="role-link">${icon('arrow', 19)}</span></a>`).join('')}</div></section>`;
 }
 function login() {
+  const seatField = view === 'judge'
+    ? `<label>Posisi juri<select name="seat">${[1, 2, 3, 4].map((seat) => `<option value="${seat}"${judgeSeat === String(seat) ? ' selected' : ''}>Juri ${seat}</option>`).join('')}</select></label>`
+    : '';
   return `<section class="panel login"><span class="role-icon">${icon(view === 'admin' ? 'grid' : 'tablet', 24)}</span>
     <h1>${view === 'admin' ? 'Meja Dewan' : 'Tablet Juri'}</h1>
     <p>${view === 'admin' ? 'Masukkan kode akses meja dewan.' : 'Gunakan kode atau tautan tablet dari meja dewan.'}</p>
-    <form id="access"><label>Kode akses<input name="code" type="password" required maxlength="30" autocomplete="off"></label><button class="button primary">Masuk</button></form>
+    <form id="access">${seatField}<label>Kode akses<input name="code" type="password" required maxlength="30" autocomplete="off"></label><button class="button primary">Masuk</button></form>
     <p id="access-error" class="error" role="alert"></p></section>`;
 }
 function fighter(side) {
@@ -352,7 +367,7 @@ async function poll() {
     connected = true;
     errorMessage = '';
     if (accessRequired) {
-      try { localStorage.setItem(keySlot, key); } catch { /* The key still works for this session. */ }
+      try { localStorage.setItem(accessSlot(), key); } catch { /* The key still works for this session. */ }
     }
     accept(snapshot);
   } catch (error) {
@@ -363,7 +378,7 @@ async function poll() {
       state = undefined;
       errorMessage = error.message;
       key = '';
-      try { localStorage.removeItem(keySlot); } catch { /* The rejected key is removed from memory. */ }
+      try { localStorage.removeItem(accessSlot()); } catch { /* The rejected key is removed from memory. */ }
     } else if (!state) errorMessage = 'Server arena belum terhubung. Coba lagi setelah jaringan tersambung.';
   } finally {
     polling = false;
@@ -527,6 +542,10 @@ document.addEventListener('submit', async (event) => {
   const form = event.target;
   const data = Object.fromEntries(new FormData(form));
   if (form.id === 'access') {
+    if (view === 'judge') {
+      judgeSeat = data.seat;
+      try { sessionStorage.setItem(judgeSeatSlot, judgeSeat); } catch { /* The seat still works for this session. */ }
+    }
     key = data.code.trim();
     queue = loadList(queueSlot()).map((item) => ({ ...item, delayed: true }));
     failed = loadList(failedSlot());
