@@ -27,13 +27,14 @@ const icons = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
 };
 const icon = (name, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
-const emblem = (label = '') => `<span class="brand-emblem"><img src="/brand/tapak-suci-ar-raniry.jpg" alt="${label}" width="740" height="1600" decoding="async"></span>`;
+const emblem = (label = '') => `<span class="brand-emblem"><img src="/brand/tapak-suci-ar-raniry.jpg" alt="${label}" width="740" height="1600"></span>`;
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const colorName = (side) => side === 'yellow' ? 'Kuning' : 'Biru';
 const pointLabel = (value) => value > 0 ? `+${value}` : String(value).replace('-', '−');
 const labelOf = (action) => actions.find(([id]) => id === action)?.[1];
 const formatTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const formatDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+const formatArenaScore = new Intl.NumberFormat('id-ID', { minimumIntegerDigits: 2 });
 
 function getStorage(slot) {
   try { return localStorage.getItem(slot); } catch { return null; }
@@ -61,8 +62,8 @@ let failed = loadList(failedSlot());
 let state;
 let connected = false;
 let received = 0;
-let frozenScreenTime;
-let lastScreenScore;
+let frozenArenaTime;
+let lastArenaScore;
 let usingCache = false;
 let version = 0;
 let shareAddress = '';
@@ -125,6 +126,23 @@ header.innerHTML = `<div class="topbar"><a class="brand" href="/" aria-label="Be
   <nav id="room-navigation" aria-label="Navigasi ruang">${link('/admin', 'Meja Dewan', 'grid')}${link('/juri', 'Tablet Juri', 'tablet')}${link('/layar', 'Layar Arena', 'screen')}</nav>
   <div id="connection" class="connection" role="status"></div></div>`;
 document.body.dataset.view = view;
+const arenaThemeSlot = 'sicor:arena-theme';
+function setArenaTheme(theme) {
+  document.body.dataset.arenaTheme = theme;
+  if (view === 'screen') {
+    document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#101119' : '#f3f0e8';
+    const picker = document.querySelector('#arena-theme');
+    if (picker) picker.value = theme;
+  }
+}
+if (view === 'screen' || view === 'admin') {
+  setArenaTheme(getStorage(arenaThemeSlot) === 'dark' ? 'dark' : 'light');
+  window.addEventListener('storage', (event) => {
+    if (event.key === arenaThemeSlot || event.key === null) {
+      setArenaTheme(getStorage(arenaThemeSlot) === 'dark' ? 'dark' : 'light');
+    }
+  });
+}
 if (accessRequired) {
   const toggle = header.querySelector('.sidebar-toggle');
   const sidebarSlot = 'sicor:sidebar-collapsed';
@@ -146,35 +164,35 @@ if (accessRequired) {
 }
 
 
-async function request(path, payload) {
+async function request(path, payload, format = 'json') {
   const response = await fetch(path, {
     method: payload ? 'POST' : 'GET',
     headers: { 'X-SICOR-Key': key, 'X-SICOR-View': view,
       ...(judgeSeat && { 'X-SICOR-Seat': judgeSeat }),
       ...(payload && { 'Content-Type': 'application/json' }) },
     ...(payload && { body: JSON.stringify(payload) }),
-    signal: AbortSignal.timeout(2600),
+    signal: AbortSignal.timeout(format === 'blob' ? 30000 : 2600),
     cache: 'no-store',
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
     throw Object.assign(new Error(detail.error || 'Server belum tersedia.'), { status: response.status });
   }
-  return response.json();
+  return format === 'blob' ? response.blob() : response.json();
 }
 function accept(snapshot) {
   usingCache = false;
   state = snapshot;
   document.title = `SICOR · ${view === 'judge' ? `Juri ${snapshot.seat}` : view === 'screen' ? 'Layar Arena' : 'Meja Dewan'}`;
   received = performance.now();
-  frozenScreenTime = undefined;
+  frozenArenaTime = undefined;
   if (view === 'judge' || view === 'screen') {
     try { localStorage.setItem(cacheSlot(), JSON.stringify(snapshot)); } catch { /* The open page retains the last snapshot. */ }
   }
 }
 function remainingTime() {
   if (!state?.match) return 0;
-  if (frozenScreenTime !== undefined) return frozenScreenTime;
+  if (frozenArenaTime !== undefined) return frozenArenaTime;
   const { phase, remaining } = state.match;
   const running = phase === 'running' && !usingCache;
   return Math.max(0, remaining - (running ? performance.now() - received : 0));
@@ -187,14 +205,14 @@ function clockText() {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 function scoreText(score) {
-  return `${score < 0 ? '−' : ''}${String(Math.abs(score)).padStart(2, '0')}`;
+  return formatArenaScore.format(score).replace('-', '−');
 }
 function tick() {
   const time = clockText();
   document.querySelectorAll('[data-clock]').forEach((element) => {
     if (element.textContent !== time) element.textContent = time;
   });
-  if (view === 'screen' && state?.match) {
+  if ((view === 'screen' || view === 'admin') && state?.match) {
     const clock = document.querySelector('[data-arena-clock]');
     if (clock && clock.dataset.arenaClock !== time) {
       clock.dataset.arenaClock = time;
@@ -232,7 +250,7 @@ function home() {
         <p class="hero-copy">Penilaian pertandingan dari meja dewan dan tablet juri, dengan skor langsung di layar arena.</p>
         <a class="button hero-button" href="/admin">Buka Meja Dewan ${icon('arrow', 18)}</a>
       </div>
-      <div class="hero-art"><img src="/brand/maskot-tapak-suci.jpg" alt="Maskot elang Tapak Suci" width="1213" height="1600" fetchpriority="high"></div>
+      <div class="hero-art"><img src="/brand/maskot-tapak-suci-arena.webp" alt="Maskot elang Tapak Suci" width="860" height="1135" fetchpriority="high"></div>
     </div>
     <div class="role-cards" aria-label="Ruang penilaian">${[
       ['/admin', 'grid', 'Meja Dewan', 'Atur partai, tinjau nilai, dan kunci hasil.'],
@@ -256,79 +274,77 @@ function login() {
     </div>
   </section>`;
 }
-function fighter(side) {
-  const athlete = state.match[side];
-  return `<article class="fighter ${side}">
-    <span class="corner"><i></i> SUDUT ${colorName(side).toUpperCase()}</span>
-    <div class="athlete"><h2>${esc(athlete.name)}</h2><p>${esc(athlete.team)}</p></div>
-    <strong class="points">${state.score[side]}</strong>
-    ${state.match.result?.winner === side ? '<span class="winner">PEMENANG</span>' : ''}
-  </article>`;
-}
-function matchBoard() {
-  const match = state.match;
-  return `<div class="scoreboard">
-    ${fighter('yellow')}
-    <div class="timebox"><span class="round-label">BABAK ${match.round} / ${match.rounds}</span>
-    <strong data-clock>${clockText()}</strong>
-    <span class="match-status ${match.phase}">${match.result?.winner === 'draw' ? 'Hasil seri' : statusNames[match.phase]}</span></div>
-    ${fighter('blue')}
-  </div>`;
-}
 function arenaCorner(side, bumped) {
   const { match, score } = state;
   const athlete = match[side];
   const value = scoreText(score[side]);
   const winner = match.result?.winner === side;
   return `<section class="arena-corner ${side}" aria-label="Sudut ${colorName(side)}">
-    <div class="arena-score-face">
-      <h2 class="arena-side-label"><i aria-hidden="true"></i>${colorName(side)}</h2>
-      <div class="arena-score-window">
-        <strong class="arena-score${bumped ? ' score-updated' : ''}" role="img" aria-label="${score[side]}">${value}</strong>
-      </div>
+    <div class="arena-score-window">
+      <strong class="arena-score${bumped ? ' score-updated' : ''}" role="img" aria-label="${score[side]}">${value}</strong>
     </div>
     <div class="arena-nameplate">
       <div><h3>${esc(athlete.name)}</h3><p>${esc(athlete.team)}</p></div>
+      <span class="arena-side-label" aria-hidden="true">${colorName(side)}</span>
       ${winner ? '<span class="arena-winner">Pemenang</span>' : ''}
     </div>
   </section>`;
 }
-function publicScreen() {
+function arenaTools() {
+  const dark = document.body.dataset.arenaTheme === 'dark';
+  return `<div class="arena-tools">
+    <a href="/" class="arena-back" aria-label="Beranda SICOR">${icon('arrow', 16)} SICOR</a>
+    <div class="arena-settings">
+      <label for="arena-theme">Tema monitor</label>
+      <select id="arena-theme"><option value="light"${dark ? '' : ' selected'}>Cerah</option><option value="dark"${dark ? ' selected' : ''}>Gelap</option></select>
+      <button class="arena-full" data-full aria-label="Layar penuh" title="Layar penuh">${icon('full', 18)} <span>Layar penuh</span></button>
+    </div>
+  </div>`;
+}
+function arenaWaiting(title, detail) {
+  return `<section class="arena-display"><div class="arena-waiting">
+    ${emblem('Lambang Tapak Suci')}<h1>${title}</h1><p>${detail}</p>
+  </div>${arenaTools()}</section>`;
+}
+function arenaDisplay(preview = false) {
   const { match, score } = state;
-  const changed = (side) => connected && lastScreenScore?.id === match.id && lastScreenScore[side] !== score[side];
-  const digits = Math.min(5, Math.max(scoreText(score.yellow).length, scoreText(score.blue).length));
+  const changed = (side) => connected && lastArenaScore?.id === match.id && lastArenaScore[side] !== score[side];
+  const scoreCharacters = Math.max(...[score.yellow, score.blue].map((value) => {
+    const text = scoreText(value);
+    const separators = text.split('.').length - 1;
+    return text.length - separators * .5;
+  }));
   const phase = connected ? match.phase : 'offline';
   const status = phase === 'offline'
     ? 'Koneksi terputus'
-    : (match.result?.winner === 'draw' ? 'Hasil seri' : statusNames[phase]);
+    : match.result?.winner === 'draw' ? 'Hasil seri' : phase === 'running' ? 'Berlangsung' : statusNames[phase];
   const finished = match.phase === 'final';
   const time = clockText();
-  const board = `<section class="arena-display">
+  const titleTag = preview ? 'h3' : 'h1';
+  const board = `<section class="arena-display${preview ? ' arena-preview' : ''}">
     <div class="arena-cabinet">
+      <div class="arena-frieze" aria-hidden="true"><span><i></i></span><span><i></i></span><span><i></i></span></div>
       <header class="arena-masthead">
-        <div class="arena-identity">${emblem('Lambang Tapak Suci')}<div><h1>${esc(match.title)}</h1><p>${esc(match.category)}</p></div></div>
-        <div class="arena-meta"><strong>${esc(match.arena)}</strong><span>Partai <b>${esc(match.number)}</b></span></div>
+        <div class="arena-meta">${emblem('Lambang Tapak Suci')}<span>Partai ${esc(match.number)}</span><span>${esc(match.arena)}</span><span>${esc(match.category)}</span></div>
+        <div class="arena-identity"><${titleTag}>${esc(match.title)}</${titleTag}></div>
       </header>
-      <div class="arena-board" data-digits="${digits}">
+      <div class="arena-board" data-score-characters="${scoreCharacters}">
         ${arenaCorner('yellow', changed('yellow'))}
         <div class="arena-center">
-          <div class="arena-round"><span>Babak</span><strong>${match.round}<small> / ${match.rounds}</small></strong></div>
+          <div class="arena-round">Babak ${match.round} / ${match.rounds}</div>
           <div class="arena-clock">
             ${finished ? '<strong class="arena-final">Hasil akhir</strong>' : `<strong class="arena-clock-time" role="img" aria-label="${time}" data-arena-clock="${time}">${time}</strong>
               <progress data-clock-progress max="${match.duration * 1000}" value="${remainingTime()}" aria-hidden="true"></progress>`}
           </div>
-          <div class="arena-status ${phase}" role="status"><i aria-hidden="true"></i><span>${status}</span></div>
+          <div class="arena-status ${phase}" role="status">${status}</div>
           ${!connected ? '<p class="arena-stale">Skor terakhir</p>' : ''}
         </div>
         ${arenaCorner('blue', changed('blue'))}
       </div>
     </div>
-    <div class="arena-tools">
-      <a href="/" class="arena-back">${icon('arrow', 16)} SICOR</a>
-      <button class="arena-full" data-full aria-label="Layar penuh" title="Layar penuh">${icon('full', 18)} Layar penuh</button>
-    </div>
+    ${preview ? '' : arenaTools()}
   </section>`;
-  lastScreenScore = { id: match.id, ...score };
+  lastArenaScore = { id: match.id, ...score };
   return board;
 }
 function devices() {
@@ -339,15 +355,16 @@ function devices() {
   const LAN = localAdmin && lanAddresses.length
     ? `<label class="address">Alamat untuk tablet<select id="share-address">${lanAddresses.map((ip) => `<option ${ip === address ? 'selected' : ''}>${ip}</option>`).join('')}</select></label>`
     : '';
-  return `${LAN}<div class="device-list">${devices.map(({ seat, key: judgeKey, connected: present }) => {
+  return `${LAN}<div class="device-list">${devices.map(({ seat, key: judgeKey, connected: present, name }) => {
     const url = `${origin}/juri#${judgeKey}`;
-    return `<div class="device"><div class="device-icon">${icon('tablet', 18)}</div><div class="device-title"><strong>Juri ${seat}</strong><small><i class="${present ? 'online' : ''}"></i>${present ? 'Terhubung' : 'Belum terhubung'}</small></div>
+    return `<div class="device"><div class="device-icon">${icon('tablet', 18)}</div><div class="device-title"><strong>Juri ${seat}</strong>${name ? `<span class="device-judge-name">${esc(name)}</span>` : ''}<small><i class="${present ? 'online' : ''}"></i>${present ? 'Terhubung' : 'Belum terhubung'}</small></div>
       <button class="button mini outline" data-copy="${url}">Salin</button><a class="icon-button" href="/juri#${judgeKey}" target="_blank" rel="noopener" aria-label="Buka Juri ${seat}">${icon('launch', 17)}</a></div>`;
   }).join('')}</div>`;
 }
 function eventLine(event, controls) {
+  const judge = event.seat ? `Juri ${event.seat}${event.judgeName ? ` · ${esc(event.judgeName)}` : ''} · ` : '';
   return `<div class="event-row"><span class="event-points ${event.side}">${pointLabel(event.points)}</span>
-    <div class="event-info"><strong>${labelOf(event.action)} · Sudut ${colorName(event.side)}</strong><small>${event.seat ? `Juri ${event.seat} · ` : ''}Babak ${event.round} · ${esc(event.reason)} · ${formatTime.format(event.at)}</small></div>
+    <div class="event-info"><strong>${labelOf(event.action)} · Sudut ${colorName(event.side)}</strong><small>${judge}Babak ${event.round} · ${esc(event.reason)} · ${formatTime.format(event.at)}</small></div>
     <span class="event-status ${event.status}">${labels[event.status]}</span>
     ${controls ? `<div class="event-buttons">${event.status === 'pending' ? `<button class="button mini accept" data-event="${event.id}" data-command="approve">Sahkan</button>` : ''}
       ${event.status !== 'rejected' ? `<button class="button outline mini" data-event="${event.id}" data-command="reject">Batalkan</button>` : ''}</div>` : ''}</div>`;
@@ -362,9 +379,9 @@ function adminDesk() {
     <a class="button outline" href="/layar" target="_blank" rel="noopener">${icon('screen')} Buka layar ${icon('launch', 15)}</a></div>
     ${!connected ? '<p class="connection-alert">Koneksi ke server terputus. Kontrol tersedia lagi saat tersambung.</p>' : ''}
     <div class="desk-grid">
-    <section class="panel match-panel"><div class="panel-top"><div><div class="eyebrow">PARTAI ${esc(match.number)}</div><h2>${esc(match.category)}</h2></div>
+    <section class="panel match-panel"><div class="panel-top"><h2>Pratinjau Layar Arena</h2>
     ${canConfigure || match.result ? `<button class="button outline mini" data-config ${connected ? '' : 'disabled'}>${match.result ? 'Partai baru' : 'Atur partai'}</button>` : ''}</div>
-    ${matchBoard()}
+    ${arenaDisplay(true)}
     <div class="controls"><div><span>${match.result ? 'Hasil dikunci' : 'Kontrol pertandingan'}</span><small>${match.mode === 'consensus' ? `2 juri · Jendela ${match.window} detik` : 'Pengesahan admin'}</small></div>
     <div class="control-buttons">
     ${[
@@ -375,7 +392,8 @@ function adminDesk() {
     ].filter(([show]) => show).map(([, cmd, label, primary]) => `<button class="button ${primary ? 'primary' : 'outline'}" data-command="${cmd}" ${connected ? '' : 'disabled'}>${icon(({ start: 'play', pause: 'pause', next: 'next', finish: 'check' })[cmd], 16)}${label}</button>`).join('')}</div></div>
     </section>
     <aside class="panel device-panel"><div class="panel-top"><div><div class="eyebrow">JARINGAN ARENA</div><h2>Tablet juri</h2></div><span class="count">${state.devices.filter((device) => device.connected).length}/${state.devices.length}</span></div>
-    ${devices()}<p class="device-note">Bagikan tautan sesuai posisi juri.</p></aside>
+    ${devices()}<p class="device-note">Bagikan tautan sesuai posisi juri.</p>
+    ${match.result ? '' : `<button class="button outline mini judge-names-button" data-judge-names ${connected ? '' : 'disabled'}>Ubah nama juri</button>`}</aside>
     </div>
     <div class="desk-grid lower">
     <section class="panel activity"><div class="panel-top"><div><div class="eyebrow">PENILAIAN</div><h2>${section === 'pending' ? 'Tinjauan input' : 'Aktivitas partai'}</h2></div><div class="switcher"><button data-section="desk" class="${section === 'desk' ? 'selected' : ''}">Terbaru</button><button data-section="all" class="${section === 'all' ? 'selected' : ''}">Semua</button><button data-section="pending" class="${section === 'pending' ? 'selected' : ''}">Menunggu <b>${pending.length}</b></button></div></div>
@@ -385,7 +403,10 @@ function adminDesk() {
 }
 
 function archivePanel() {
-  return `<aside class="panel archive"><div class="panel-top"><div><div class="eyebrow">REKAP</div><h2>Hasil partai</h2></div>${state.history.length ? '<button class="button outline mini" data-export>CSV</button>' : ''}</div>
+  return `<aside class="panel archive"><div class="panel-top"><div><div class="eyebrow">REKAP</div><h2>Hasil partai</h2></div><div class="export-buttons">
+    ${state.history.length ? '<button class="button outline mini" data-export>CSV</button>' : ''}
+    ${state.match || state.history.length ? '<button class="button outline mini" data-export-workbook>Excel</button>' : ''}
+    </div></div>
     ${state.history.length ? `<div class="archive-list">${state.history.map((item) => `<details><summary>Partai ${esc(item.number)} <strong>${item.result.score.yellow} : ${item.result.score.blue}</strong></summary>
     <p>${esc(item.yellow.name)} × ${esc(item.blue.name)}</p><p>${item.result.winner === 'draw' ? 'Seri' : `Menang · ${esc(item[item.result.winner].name)}`}</p><small>${formatDate.format(item.result.at)}</small></details>`).join('')}</div>` : '<div class="empty">' + icon('clock', 24) + '<p>Hasil muncul setelah partai dikunci.</p></div>'}</aside>`;
 }
@@ -409,14 +430,13 @@ function emptyArena() {
       <div class="panel arena-setup"><h2>Belum ada partai aktif</h2><p>Meja Dewan akan menyiapkan partai.</p></div>
     </section>`;
   }
-  return `<section class="arena-waiting">${emblem('Lambang Tapak Suci')}<h1>Belum ada partai aktif</h1>
-    <p>${connected ? 'Skor dan timer akan tampil saat Meja Dewan membuat partai.' : 'Menunggu koneksi ke server arena.'}</p>
-    <a href="/">Beranda SICOR</a></section>`;
+  return arenaWaiting('Belum ada partai aktif', connected
+    ? 'Skor dan timer akan tampil saat Meja Dewan membuat partai.' : 'Menunggu koneksi ke server arena.');
 }
 function judgeDesk() {
   const { match, seat, events } = state;
   const count = queue.length;
-  return `<section class="judge-desk"><div class="page-heading"><div><div class="eyebrow">${esc(match.arena)} / PARTAI ${esc(match.number)}</div><h1>Tablet Juri ${seat}</h1><p>${esc(match.category)}</p></div>
+  return `<section class="judge-desk"><div class="page-heading"><div><div class="eyebrow">${esc(match.arena)} / PARTAI ${esc(match.number)}</div><h1>Tablet Juri ${seat}</h1>${state.judgeName ? `<p class="judge-name">${esc(state.judgeName)}</p>` : ''}<p>${esc(match.category)}</p></div>
     <div class="judge-clock timebox"><span class="round-label">BABAK ${match.round} / ${match.rounds}</span><strong data-clock>${clockText()}</strong><span class="match-status ${match.phase}">${statusNames[match.phase]}</span></div></div>
     ${!connected ? '<p class="connection-alert">Server terputus. Input yang tersimpan akan dikirim untuk ditinjau saat tersambung.</p>' : ''}
     ${seat > match.judges ? '<p class="connection-alert">Posisi juri ini tidak aktif pada partai sekarang.</p>' : ''}
@@ -443,9 +463,11 @@ function render() {
   else if (accessRequired && !state) {
     app.innerHTML = login();
     document.querySelector('#access-error').textContent = errorMessage;
-  } else if (!state) app.innerHTML = `<section class="arena-waiting">${emblem('Lambang Tapak Suci')}<h1>Menunggu server arena</h1><p>Layar akan terbuka saat server terhubung.</p><a href="/">Beranda SICOR</a></section>`;
+  } else if (!state) app.innerHTML = arenaWaiting('Menunggu server arena', 'Layar akan terbuka saat server terhubung.');
   else if (!state.match) app.innerHTML = emptyArena();
-  else app.innerHTML = ({ screen: publicScreen, judge: judgeDesk, admin: adminDesk })[view]();
+  else app.innerHTML = ({ screen: arenaDisplay, judge: judgeDesk, admin: adminDesk })[view]();
+  const board = app.querySelector('[data-score-characters]');
+  if (board) board.style.setProperty('--score-characters', board.dataset.scoreCharacters);
   tick();
 }
 async function poll() {
@@ -463,7 +485,7 @@ async function poll() {
     accept(snapshot);
   } catch (error) {
     if (pollVersion !== version) return;
-    if (view === 'screen' && connected) frozenScreenTime = remainingTime();
+    if ((view === 'screen' || view === 'admin') && connected) frozenArenaTime = remainingTime();
     connected = false;
     if (error.status === 401) {
       state = undefined;
@@ -601,6 +623,17 @@ function finishDialog() {
     <div class="dialog-actions"><button type="button" class="button outline" data-close>Batal</button><button class="button primary">Kunci hasil</button></div></form>`;
   dialog.showModal();
 }
+function judgeNamesDialog() {
+  const { id, judges, judgeNames } = state.match;
+  dialog.innerHTML = `<form id="judge-names-form" data-match-id="${esc(id)}">
+    <div class="dialog-heading"><h2>Nama juri</h2><button type="button" class="icon-button" data-close aria-label="Tutup">×</button></div>
+    <p>Nama yang disimpan dipakai untuk input yang diterima setelah perubahan.</p>
+    <div class="form-grid">${Array.from({ length: judges }, (_, index) =>
+      `<label>Juri ${index + 1}<input name="judge${index + 1}" value="${esc(judgeNames?.[index])}" maxlength="80"></label>`).join('')}</div>
+    <div class="dialog-actions"><button type="button" class="button outline" data-close>Batal</button><button class="button primary">Simpan nama</button></div>
+  </form>`;
+  dialog.showModal();
+}
 function confirmCommand(button) {
   const { command, event } = button.dataset;
   const titles = { reject: 'Batalkan input?', next: 'Akhiri babak ini?' };
@@ -625,10 +658,20 @@ function exportCSV() {
     return `"${safe.replaceAll('"', '""')}"`;
   };
   const file = new Blob(['\uFEFF' + rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  downloadFile(file, 'hasil-sicor.csv');
+}
+function downloadFile(file, filename) {
   const url = URL.createObjectURL(file);
-  const link = Object.assign(document.createElement('a'), { href: url, download: 'hasil-sicor.csv' });
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename });
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function exportWorkbook() {
+  try {
+    downloadFile(await request('/api/export/xlsx', undefined, 'blob'), 'hasil-sicor.xlsx');
+  } catch (error) {
+    toast(error.message);
+  }
 }
 document.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -655,10 +698,18 @@ document.addEventListener('submit', async (event) => {
     done = await adminCommand(!state.match || state.match.result ? 'new' : 'configure', { config });
   }
   if (form.id === 'finish-form') done = await adminCommand('finish', { winner: data.winner });
+  if (form.id === 'judge-names-form') {
+    done = await adminCommand('name-judges', { matchId: form.dataset.matchId, names: Object.values(data) });
+  }
   if (form.id === 'confirm-form') done = await adminCommand(form.dataset.command, { eventId: form.dataset.event });
   if (done) dialog.close();
 });
 document.addEventListener('change', (event) => {
+  if (event.target.id === 'arena-theme') {
+    const theme = event.target.value === 'dark' ? 'dark' : 'light';
+    setArenaTheme(theme);
+    try { localStorage.setItem(arenaThemeSlot, theme); } catch { /* Theme still applies to this page. */ }
+  }
   if (event.target.id === 'share-address') {
     shareAddress = event.target.value;
     render();
@@ -670,6 +721,7 @@ document.addEventListener('click', async (event) => {
   const data = button.dataset;
   if ('close' in data) dialog.close();
   if ('config' in data) configDialog();
+  if ('judgeNames' in data) judgeNamesDialog();
   if ('section' in data) { section = data.section; render(); }
   if ('score' in data) inputScore(button);
   if ('command' in data) {
@@ -677,6 +729,7 @@ document.addEventListener('click', async (event) => {
     else confirmCommand(button);
   }
   if ('export' in data) exportCSV();
+  if ('exportWorkbook' in data) void exportWorkbook();
   if ('clearFailed' in data) {
     try { localStorage.removeItem(failedSlot()); failed = []; render(); }
     catch { toast('Catatan gagal dihapus dari tablet.'); }

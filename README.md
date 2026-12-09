@@ -1,6 +1,6 @@
 # SICOR · Digital Scoring Tapak Suci
 
-Aplikasi satu arena dengan Meja Dewan, Tablet Juri, dan Layar Arena dari frontend SICOR. Express melayani frontend dan API dari origin yang sama. PostgreSQL menyimpan partai aktif, input juri, dan hasil terkunci.
+Aplikasi penilaian pertandingan Tapak Suci untuk satu arena. Meja Dewan mengatur partai, Tablet Juri mengirim nilai dan penalti, dan Layar Arena menampilkan skor resmi. Express melayani frontend dan API dari origin yang sama. PostgreSQL menyimpan partai aktif, input juri, dan hasil terkunci. [Struktur halaman dan fitur](docs/struktur-web-sicor.md)
 
 ## Checklist proyek
 
@@ -18,14 +18,19 @@ Versi aktif berjalan di [Vercel](https://silat-scoring.vercel.app/). Checklist i
 - [x] Menyediakan akses dewan dan kode per posisi juri. Mode kode bersama tersedia untuk demo.
 - [x] Menyimpan input juri, menangani pengiriman ulang tanpa menggandakan nilai, serta mendukung pengesahan dua juri dan tinjauan manual. Input tertunda masuk ke tinjauan.
 - [x] Mengontrol timer, jeda, dan perpindahan babak dari Meja Dewan. Nilai, timer, dan hasil tersinkron melalui snapshot API PostgreSQL yang diambil berkala oleh masing-masing panel.
-- [x] Mengunci hasil, menampilkan arsip, dan mengekspor CSV. Hasil demo lama tersimpan di database dan dikeluarkan dari tampilan serta ekspor operasional.
-- [x] Meredesain beranda, halaman masuk, Meja Dewan, Tablet Juri, dan Layar Arena. Tampilan memakai lambang dan maskot dari referensi, dengan sidebar yang bisa diciutkan dan pengaturan gerak yang mengikuti preferensi perangkat.
+- [x] Mengunci hasil, menampilkan arsip, dan mengekspor rekap CSV. Data demo lama dikeluarkan dari tampilan dan ekspor operasional.
+- [x] Menyatukan tema terang di Beranda, halaman masuk, Meja Dewan, dan Tablet Juri. Beranda memakai lambang, maskot, dan panel merah diagonal. Sidebar dapat diciutkan dan animasi mengikuti preferensi perangkat.
+- [x] Membuat monitor selebar layar dengan dua pilihan tema, **Cerah** dan **Gelap**, yang disimpan di browser. Layar memakai latar lapangan yang samar, ornamen Rumoh Aceh, timer di tengah, serta skor kuning dan biru yang menyesuaikan ukuran saat jumlah digit bertambah.
+- [x] Menyamakan pratinjau Meja Dewan dengan Layar Arena. Keduanya memakai komponen papan skor yang sama dan mengikuti pilihan tema pada browser yang sama.
+- [x] Menambahkan **Ubah nama juri** per posisi. Nama tampil pada daftar tablet dan di Tablet Juri. Tiap input menyimpan nama yang tercatat saat server menerimanya.
+- [x] Menambahkan ekspor Excel dengan sheet **Hasil Partai** dan **Juri**. Sheet Juri memuat posisi, nama yang tercatat, babak, sudut, pesilat, teknik, nilai input, nilai sah, dan status pengesahan.
 - [x] Menerbitkan aplikasi di Vercel dan menjalankan migrasi di PostgreSQL production. [Situs aktif](https://silat-scoring.vercel.app/)
 
 ### Pengujian
 
 - [x] Chromium lokal dengan empat konteks browser, dua instance server, dan satu PostgreSQL. Teruji pembuatan partai dari arena kosong, kesepakatan juri, pengesahan manual, retry tanpa duplikasi, pemulihan layar setelah koneksi putus, timer jeda, penguncian hasil, dan ekspor CSV.
 - [x] Pemeriksaan browser pada URL Vercel mencakup akses dewan dan empat posisi juri, serta kondisi arena kosong setelah migrasi. Tampilan responsif diuji dengan emulasi sentuh di HP dan tablet pada orientasi potret dan lanskap.
+- [x] Menguji kedua tema monitor, layar penuh, dan skor contoh hingga jutaan pada enam ukuran layar. Pengujian PostgreSQL terpisah mencakup perubahan nama juri, riwayat input, penguncian hasil, dan pemeriksaan isi kedua sheet Excel.
 - [ ] Gladi bersih dengan tablet, layar, dan jaringan di venue. Ukur jeda dari ketukan juri sampai skor tampil, termasuk saat beberapa perangkat mengirim bersamaan atau tersambung ulang.
 - [ ] Simpan tes integrasi yang bisa diulang dengan database uji terpisah dan jalankan sebagai pemeriksaan sebelum rilis.
 - [ ] Hubungkan GitHub ke Vercel untuk deploy otomatis. Versi aktif diterbitkan langsung ke Vercel.
@@ -71,9 +76,9 @@ npm run dev
 ```
 
 1. Buka `http://localhost:4000/admin` dan masukkan kode `ADMIN_PASSWORD` pada formulir Meja Dewan.
-2. Gunakan **Buat partai** untuk memasukkan data acara dan pesilat, lalu bagikan tautan Tablet Juri dari Meja Dewan. Jika memakai jaringan lokal, pastikan perangkat bisa menjangkau alamat IP server.
+2. Gunakan **Buat partai** untuk memasukkan data acara dan pesilat. Isi nama melalui **Tablet juri → Ubah nama juri**, lalu bagikan tautan sesuai posisi. Jika memakai jaringan lokal, pastikan perangkat bisa menjangkau alamat IP server.
 3. Buka `/layar` untuk Layar Arena. Setiap perangkat membaca snapshot PostgreSQL melalui API secara berkala, sekitar setiap 700 ms saat koneksi berjalan. Snapshot menyatukan partai dan nilai dari transaksi database yang sama. Timer memakai status dan sisa waktu dari server.
-4. Tinjau input yang belum disahkan sebelum mengunci hasil. Arsip hasil dapat diunduh sebagai CSV.
+4. Tinjau input yang belum disahkan sebelum mengunci hasil. Unduh **CSV** untuk rekap hasil terkunci atau **Excel** untuk hasil partai dan rincian input per juri.
 
 Arena baru dimulai tanpa partai, pesilat, atau skor contoh. Browser juri dapat menyimpan antrean saat koneksi putus. Meja Dewan dan Layar Arena tetap mengambil skor sah dari database.
 
@@ -83,6 +88,6 @@ Mode kesepakatan mencatat satu skor untuk dua posisi juri yang cocok pada sudut,
 
 Gunakan `apps/server` sebagai Root Directory. Build menghasilkan Prisma Client. Jika ada migrasi baru, jalankan `npx prisma migrate deploy` dari `apps/server` dengan `DATABASE_URL` mengarah ke koneksi PostgreSQL langsung sebelum deploy. Production membutuhkan `DATABASE_URL`, `ADMIN_PASSWORD`, dan `JWT_SECRET`. Kode admin hanya disimpan di environment server atau penyimpanan kredensial lokal.
 
-Mode SICOR memakai endpoint `/api/state`, `/api/score`, dan `/api/admin`. Tabel lama dan endpoint aplikasi sebelumnya tetap tersedia bagi pemanggil yang sudah menggunakannya. Data partai SICOR dimulai di tabel terpisah. Arsip dari database SQLite proyek asal dapat tetap dibuka lewat proyek asal.
+Mode SICOR memakai endpoint `/api/state`, `/api/score`, `/api/admin`, dan `/api/export/xlsx` untuk unduhan Excel yang memerlukan akses dewan. Tabel dan endpoint aplikasi sebelumnya tetap tersedia. Data partai SICOR disimpan di tabel terpisah. Arsip dari database SQLite proyek asal dapat tetap dibuka lewat proyek asal.
 
 Untuk demo dengan kode yang sama bagi Meja Dewan dan semua Tablet Juri, set `SICOR_SHARED_JUDGE_CODE=1`. Juri memilih posisi pada formulir login lalu memasukkan `ADMIN_PASSWORD`. Jika mode ini dimatikan, juri masuk dengan kode yang dibagikan Meja Dewan.

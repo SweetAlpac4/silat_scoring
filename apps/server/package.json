@@ -23,7 +23,8 @@
     "multer": "^2.3.0",
     "prisma": "^6.19.3",
     "qrcode": "^1.5.4",
-    "socket.io": "^4.8.3"
+    "socket.io": "^4.8.3",
+    "write-excel-file": "^4.1.10"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",

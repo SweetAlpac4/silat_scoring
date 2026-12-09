@@ -4,6 +4,7 @@ import { networkInterfaces } from "node:os";
 import { Prisma, SicorArena } from "@prisma/client";
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
+import { exportSicorWorkbook } from "../services/sicor-export";
 import {
   command, fields, Match, phaseAt, Problem, requireMatch, ScoreEvent, submission, timeLeft, totals,
 } from "../sicor/domain";
@@ -62,6 +63,14 @@ async function eventsFor(db: Prisma.TransactionClient, matchId: string) {
   return rows.map(({ event }) => asEvent(event));
 }
 
+async function archivedMatches(db: Prisma.TransactionClient) {
+  const history = await db.sicorResult.findMany({ orderBy: [{ finishedAt: "desc" }, { id: "desc" }] });
+  return history.flatMap(({ match }) => {
+    if (match === null || (match as Prisma.JsonObject).legacySample === true) return [];
+    return [asMatch(match)];
+  });
+}
+
 async function saveEvents(db: Prisma.TransactionClient, updates: ScoreEvent[]) {
   for (const event of updates) {
     await db.sicorScoreEvent.upsert({
@@ -92,16 +101,15 @@ async function buildSnapshot(db: Prisma.TransactionClient, arena: SicorArena, ro
   const base = {
     now,
     match: match === null ? null : {
-      ...match, deadline: undefined, remaining: timeLeft(match, now), phase: phaseAt(match, now),
+      ...match, deadline: undefined, judgeNames: role === "admin" ? match.judgeNames : undefined,
+      remaining: timeLeft(match, now), phase: phaseAt(match, now),
     },
     score: match === null ? null : totals(events),
   };
   if (role === "admin") {
     const [presence, history] = await Promise.all([
       db.sicorJudgePresence.findMany(),
-      db.sicorResult.findMany({
-        orderBy: [{ finishedAt: "desc" }, { id: "desc" }],
-      }),
+      archivedMatches(db),
     ]);
     return {
       ...base,
@@ -110,16 +118,17 @@ async function buildSnapshot(db: Prisma.TransactionClient, arena: SicorArena, ro
       devices: arena.judgeKeys.slice(0, match?.judges ?? 0).map((key, index) => ({
         seat: index + 1,
         key,
+        name: match?.judgeNames?.[index],
         connected: presence.some(({ seat, lastSeenAt }) => seat === index + 1 && now - lastSeenAt.getTime() < 4500),
       })),
-      history: history.flatMap(({ match }) => {
-        if (match === null || (match as Prisma.JsonObject).legacySample === true) return [];
-        return [asMatch(match)];
-      }),
+      history,
     };
   }
   if (typeof role === "number") {
-    return { ...base, seat: role, events: events.filter((event) => event.seat === role).slice(-30).reverse() };
+    return {
+      ...base, seat: role, judgeName: match?.judgeNames?.[role - 1],
+      events: events.filter((event) => event.seat === role).slice(-30).reverse(),
+    };
   }
   return base;
 }
@@ -148,6 +157,28 @@ sicorRouter.get("/state", async (req, res) => {
     role = seat;
   }
   res.json(await snapshot(role));
+});
+
+sicorRouter.get("/export/xlsx", async (req, res) => {
+  if (!adminKey(req.get("x-sicor-key") ?? "")) throw new Problem(401, "Kode admin diperlukan.");
+  await ensureArena();
+  const data = await prisma.$transaction(async (db) => {
+    const arena = await db.sicorArena.findUniqueOrThrow({ where: { id: arenaId } });
+    const matches = await archivedMatches(db);
+    if (arena.match !== null && (arena.match as Prisma.JsonObject).legacySample !== true) {
+      const active = asMatch(arena.match);
+      if (!matches.some(({ id }) => id === active.id)) matches.unshift(active);
+    }
+    const rows = await db.sicorScoreEvent.findMany({
+      where: { matchId: { in: matches.map(({ id }) => id) } },
+      orderBy: { ordinal: "asc" },
+    });
+    return { matches, events: rows.map(({ event }) => asEvent(event)) };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  const workbook = await exportSicorWorkbook(data.matches, data.events);
+  res.attachment("hasil-sicor.xlsx")
+    .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    .send(workbook);
 });
 
 sicorRouter.post("/score", async (req, res) => {

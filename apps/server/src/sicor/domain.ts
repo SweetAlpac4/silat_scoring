@@ -14,6 +14,7 @@ export type Match = Config & {
   remaining: number;
   deadline: number | null;
   run?: string;
+  judgeNames?: string[];
   result: { winner: Winner; at: number; score: Record<Side, number> } | null;
 };
 
@@ -22,6 +23,7 @@ export type ScoreEvent = {
   matchId: string;
   round: number;
   seat: number;
+  judgeName?: string;
   side: Side;
   action: Action;
   points: number;
@@ -57,6 +59,16 @@ function integer(value: unknown, from: number, to: number) {
     throw new Problem(400, `Masukkan bilangan dari ${from} sampai ${to}.`);
   }
   return value;
+}
+
+function judgeNamesFrom(value: unknown, count: number) {
+  if (!Array.isArray(value) || value.length !== count) throw new Problem(400, "Jumlah posisi juri tidak sesuai.");
+  return value.map((name: unknown) => {
+    if (typeof name !== "string" || name.trim().length > 80) {
+      throw new Problem(400, "Nama juri maksimal 80 karakter.");
+    }
+    return name.trim();
+  });
 }
 
 function configFrom(value: unknown) {
@@ -118,7 +130,8 @@ export function submission(match: Match, events: ScoreEvent[], input: Record<str
   const round = integer(input.round, 1, match.round);
   const fresh = input.delayed === false && input.run === match.run && match.round === round && phaseAt(match, now) === "running";
   const event: ScoreEvent = {
-    id, matchId: match.id, round, seat, side, action: technique, points: actions[technique], at: now,
+    id, matchId: match.id, round, seat, judgeName: match.judgeNames?.[seat - 1] || undefined,
+    side, action: technique, points: actions[technique], at: now,
     status: "pending",
     reason: fresh
       ? (match.mode === "consensus" ? "Menunggu pasangan" : "Tinjauan admin")
@@ -164,7 +177,11 @@ export function command(match: Match | null, events: ScoreEvent[], input: Record
     case "configure":
       if (phase !== "ready" || match.round !== 1 || events.length) invalid();
       Object.assign(match, configFrom(input.config));
+      if (match.judgeNames) match.judgeNames = match.judgeNames.slice(0, match.judges);
       match.remaining = match.duration * 1000;
+      break;
+    case "name-judges":
+      match.judgeNames = judgeNamesFrom(input.names, match.judges);
       break;
     case "new":
       if (!match.result) invalid("Selesaikan partai aktif terlebih dahulu.");
