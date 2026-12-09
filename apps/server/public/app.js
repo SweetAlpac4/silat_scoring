@@ -82,12 +82,33 @@ function toast(message) {
 }
 function link(path, label, glyph) {
   const active = location.pathname === path;
-  return `<a href="${path}" class="nav-link${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''}>${icon(glyph, 16)}${label}</a>`;
+  return `<a href="${path}" class="nav-link${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''} title="${label}">${icon(glyph, 16)}<span class="nav-label">${label}</span></a>`;
 }
-header.innerHTML = `<div class="topbar"><a class="brand" href="/" aria-label="Beranda SICOR">${emblem()}<span>SICOR<small>Tapak Suci</small></span></a>
-  <nav aria-label="Navigasi ruang">${link('/admin', 'Meja Dewan', 'grid')}${link('/juri', 'Tablet Juri', 'tablet')}${link('/layar', 'Layar Arena', 'screen')}</nav>
+header.innerHTML = `<div class="topbar"><a class="brand" href="/" aria-label="Beranda SICOR">${emblem()}<span class="brand-wordmark">SICOR<small>Tapak Suci</small></span></a>
+  ${accessRequired ? `<button type="button" class="sidebar-toggle" aria-controls="room-navigation" aria-expanded="true" aria-label="Ciutkan sidebar">${icon('arrow', 19)}</button>` : ''}
+  <nav id="room-navigation" aria-label="Navigasi ruang">${link('/admin', 'Meja Dewan', 'grid')}${link('/juri', 'Tablet Juri', 'tablet')}${link('/layar', 'Layar Arena', 'screen')}</nav>
   <div id="connection" class="connection" role="status"></div></div>`;
 document.body.dataset.view = view;
+if (accessRequired) {
+  const toggle = header.querySelector('.sidebar-toggle');
+  const sidebarSlot = 'sicor:sidebar-collapsed';
+
+  function setSidebar(collapsed) {
+    document.body.dataset.sidebar = collapsed ? 'collapsed' : 'expanded';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    const label = collapsed ? 'Buka sidebar' : 'Ciutkan sidebar';
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
+  }
+
+  setSidebar(getStorage(sidebarSlot) === 'true');
+  toggle.addEventListener('click', () => {
+    const collapsed = toggle.getAttribute('aria-expanded') === 'true';
+    setSidebar(collapsed);
+    try { localStorage.setItem(sidebarSlot, String(collapsed)); } catch { /* The current page still responds. */ }
+  });
+}
+
 
 async function request(path, payload) {
   const response = await fetch(path, {
@@ -162,7 +183,8 @@ function updateConnection() {
   const title = connected ? 'Server terhubung' : state ? 'Koneksi terputus' : 'Belum terhubung';
   if (el.dataset.status !== title) {
     el.dataset.status = title;
-    el.innerHTML = `<span></span>${title}`;
+    el.title = title;
+    el.innerHTML = `<span class="connection-dot" aria-hidden="true"></span><span class="connection-text">${title}</span>`;
   }
 }
 function home() {

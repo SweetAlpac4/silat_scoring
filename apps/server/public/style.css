@@ -53,8 +53,8 @@ img { display: block; max-width: 100%; }
 .nav-link.active svg { color: #ff9e88; }
 .connection { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; border: 1px solid #635049; border-radius: 7px; padding: 6px 8px; color: #f8d0ad; font-size: 11px; font-weight: 700; }
 .connection.ok { border-color: #53756b; color: #d4efdd; }
-.connection span, .device-title i { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: #eea468; }
-.connection.ok span, .device-title i.online { background: #69cc9a; }
+.connection-dot, .device-title i { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 50%; background: #eea468; }
+.connection.ok .connection-dot, .device-title i.online { background: #69cc9a; }
 body[data-view=home] .topbar { justify-content: space-between; }
 
 .panel { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
@@ -93,11 +93,53 @@ body[data-view=home] .topbar { justify-content: space-between; }
 .role-card p { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .role-link { display: grid; place-items: center; color: var(--accent); }
 
-body:is([data-view=admin], [data-view=judge]) { display: grid; grid-template-columns: 206px minmax(0, 1fr); }
+body:is([data-view=admin], [data-view=judge]) {
+  --sidebar-width: 206px;
+  display: grid;
+  grid-template-columns: var(--sidebar-rail, var(--sidebar-width)) minmax(0, 1fr);
+}
 body:is([data-view=admin], [data-view=judge]) .topbar { position: sticky; top: 0; flex-direction: column; align-items: stretch; justify-content: start; min-height: 100vh; min-height: 100svh; padding: 25px 14px 15px; gap: 26px; }
 body:is([data-view=admin], [data-view=judge]) .brand { align-self: start; margin-left: 6px; }
 body:is([data-view=admin], [data-view=judge]) .topbar nav { display: grid; }
 body:is([data-view=admin], [data-view=judge]) .connection { align-self: start; margin: auto 0 0 6px; }
+.sidebar-toggle {
+  position: absolute;
+  z-index: 1;
+  top: 30px;
+  inset-inline-end: -15px;
+  display: grid;
+  place-items: center;
+  width: 31px;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid #77524e;
+  border-radius: 50%;
+  background: #392322;
+  color: #fff7ed;
+}
+.sidebar-toggle:hover { background: #633431; }
+.sidebar-toggle svg { transform: rotate(180deg); }
+[data-sidebar=collapsed] .sidebar-toggle svg { transform: none; }
+
+@media (min-width: 901px) {
+  [data-sidebar=collapsed] { --sidebar-rail: 65px; }
+  body[data-sidebar=collapsed] .topbar { padding-inline: 9px; }
+  body[data-sidebar=collapsed] .brand { align-self: center; margin-inline: 0; }
+  [data-sidebar=collapsed] .brand-wordmark,
+  [data-sidebar=collapsed] .nav-label,
+  [data-sidebar=collapsed] .connection-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  [data-sidebar=collapsed] .nav-link { justify-content: center; min-width: 0; padding-inline: 0; }
+  [data-sidebar=collapsed] .nav-link svg { width: 19px; height: 19px; }
+  body[data-sidebar=collapsed] .connection { align-self: center; margin-inline: 0; }
+}
+
 
 .dashboard, .judge-desk { width: min(100%, 1370px); margin: auto; padding: 35px clamp(18px, 3vw, 42px) 48px; }
 .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 23px; }
@@ -272,7 +314,7 @@ body[data-view=screen] #header { display: none; }
 :fullscreen .arena-tools { display: none; }
 
 @media (max-width: 1090px) {
-  body:is([data-view=admin], [data-view=judge]) { grid-template-columns: 168px minmax(0, 1fr); }
+  body:is([data-view=admin], [data-view=judge]) { --sidebar-width: 168px; }
   .role-card { grid-template-columns: auto minmax(0, 1fr); }
   .role-link { display: none; }
 }
@@ -282,6 +324,11 @@ body[data-view=screen] #header { display: none; }
   body:is([data-view=admin], [data-view=judge]) .brand { align-self: auto; margin: 0; }
   body:is([data-view=admin], [data-view=judge]) .topbar nav { display: flex; }
   body:is([data-view=admin], [data-view=judge]) .connection { align-self: auto; margin: 0 0 0 auto; }
+  .sidebar-toggle { position: static; order: 1; width: 42px; flex: none; border-radius: 8px; }
+  .sidebar-toggle svg { transform: rotate(-90deg); }
+  [data-sidebar=collapsed] .sidebar-toggle svg { transform: rotate(90deg); }
+  body[data-sidebar=collapsed] .topbar nav { display: none; }
+
   .landing { padding: 23px 19px 35px; }
   .topbar { padding-inline: 19px; }
   .landing-hero { min-height: 380px; }
@@ -307,6 +354,9 @@ body[data-view=screen] #header { display: none; }
   .topbar, body:is([data-view=admin], [data-view=judge]) .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 8px 12px; }
   .topbar nav { grid-column: 1 / -1; grid-row: 2; }
   .topbar .connection { grid-column: 2; grid-row: 1; }
+  body:is([data-view=admin], [data-view=judge]) .topbar { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .sidebar-toggle { grid-column: 3; grid-row: 1; }
+
   .brand { gap: 7px; font-size: 21px; }
   .brand .brand-emblem { width: 34px; }
   .nav-link { flex: 1; justify-content: center; gap: 5px; min-height: 36px; padding: 5px 6px; font-size: 11px; text-align: center; }
