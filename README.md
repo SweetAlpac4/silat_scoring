@@ -25,7 +25,7 @@ Versi aktif berjalan di [Vercel](https://silat-scoring.vercel.app/). Checklist i
 ### Pengujian
 
 - [x] Chromium lokal dengan empat konteks browser, dua instance server, dan satu PostgreSQL. Teruji pembuatan partai dari arena kosong, kesepakatan juri, pengesahan manual, retry tanpa duplikasi, pemulihan layar setelah koneksi putus, timer jeda, penguncian hasil, dan ekspor CSV.
-- [x] Pemeriksaan browser pada URL Vercel mencakup akses dewan dan empat posisi juri, tampilan lintas ukuran layar, serta kondisi arena kosong setelah migrasi.
+- [x] Pemeriksaan browser pada URL Vercel mencakup akses dewan dan empat posisi juri, serta kondisi arena kosong setelah migrasi. Tampilan responsif diuji dengan emulasi sentuh di HP dan tablet pada orientasi potret dan lanskap.
 - [ ] Gladi bersih dengan tablet, layar, dan jaringan di venue. Ukur jeda dari ketukan juri sampai skor tampil, termasuk saat beberapa perangkat mengirim bersamaan atau tersambung ulang.
 - [ ] Simpan tes integrasi yang bisa diulang dengan database uji terpisah dan jalankan sebagai pemeriksaan sebelum rilis.
 - [ ] Hubungkan GitHub ke Vercel untuk deploy otomatis. Versi aktif diterbitkan langsung ke Vercel.
