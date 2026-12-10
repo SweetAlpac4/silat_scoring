@@ -1,4 +1,40 @@
-# SICOR · Digital Scoring Tapak Suci
+# SICOR · Penilaian Lomba
+
+SICOR menyediakan ruang kerja penilaian untuk penyelenggara lomba. Setiap akun mengelola daftar lomba dan peserta secara terpisah.
+
+| Format | Cara menghitung hasil | Contoh |
+| --- | --- | --- |
+| Rubrik juri | Penyelenggara menentukan kriteria, nilai maksimum, dan bobot. Nilai tiap juri dinormalisasi ke skala 100 dan dirata-ratakan. Peringkat peserta muncul ketika semua juri telah menilai peserta itu. | Tari, debat, karya ilmiah |
+| Peringkat angka / waktu | Penyelenggara memasukkan satu hasil per peserta dan memilih urutan terbesar atau terkecil. Satuan bisa ditentukan per lomba, misalnya detik, meter, atau poin. | Kuis, lari, panahan |
+| Pertandingan | Penyelenggara memasangkan dua peserta per babak dan memasukkan skor akhir. Skor tertinggi menang dan skor sama dicatat seri. | Badminton, futsal, esports |
+
+Dengan format rubrik, setiap juri mendapat tautan tersendiri. Tautan dapat diganti tanpa menghapus nilai yang sudah dikirim. Penyelenggara dapat membagikan layar hasil sementara, mengunci hasil resmi setelah penilaian lengkap, dan mengunduh CSV. Layar hasil tidak tayang sampai dibagikan. Menghentikan tayangan mencabut tautan layar.
+
+### Mengatur satu atau beberapa lapangan
+
+- Tambahkan lapangan atau kelompok dari halaman lomba. Tetapkan lapangan pada pertandingan, atau kelompok pada peserta dan juri untuk lomba rubrik dan peringkat. Peringkat dihitung per kelompok. Juri yang ditugaskan ke suatu kelompok hanya bisa menilai peserta di kelompoknya.
+- Undang panitia melalui tautan sekali pakai. Pilih akses seluruh lomba atau hanya satu lapangan. Pemilik lomba mengatur undangan, publikasi hasil, dan desain monitor.
+- Pilih **Grid lapangan** untuk menggabungkan beberapa lapangan dan atur jumlah kolom. Buat **Monitor terpisah** untuk memilih kombinasi lapangan, tata letak, jumlah kolom, dan tema per layar. Tautan tiap monitor aktif setelah layar hasil dibagikan.
+- Filter lapangan di dashboard sebelum mengunduh CSV, atau pilih Semua untuk mengunduh rekap lengkap. Untuk rubrik, **CSV nilai juri** memuat nilai per juri dan per kriteria.
+
+### Menjalankan ruang kerja
+
+Dari direktori `apps/server`, jalankan `npm ci`. Isi `.env` dengan koneksi PostgreSQL dan konfigurasi Better Auth berikut.
+
+```dotenv
+DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/sicor
+BETTER_AUTH_SECRET=ganti-dengan-secret-acak-minimal-32-karakter
+BETTER_AUTH_URL=http://localhost:4000
+PORT=4000
+```
+
+Gunakan `openssl rand -hex 32` untuk membuat secret. Jalankan `npx prisma generate`, `npx prisma migrate deploy`, lalu `npm run dev`. Buka `http://localhost:4000` untuk mendaftar sebagai penyelenggara atau `/workspace` untuk masuk. Set `BETTER_AUTH_URL` sesuai origin HTTPS saat menggunakan domain sendiri.
+
+Versi ini menyimpan satu set aturan per lomba, mendukung hingga 100 peserta, 20 juri dan 8 kriteria untuk rubrik, atau 200 pertandingan per lomba. Pembayaran langganan, verifikasi email, pemulihan kata sandi, dan bagan eliminasi otomatis belum tersedia. [Integrasi Express Better Auth](https://better-auth.com/docs/integrations/express)
+
+## Arena Tapak Suci
+
+Buka `/sicor` untuk arena Tapak Suci. Dokumentasi di bawah mencakup alur dan konfigurasi arena tersebut.
 
 Aplikasi penilaian pertandingan Tapak Suci untuk satu arena. Meja Dewan mengatur partai, Tablet Juri mengirim nilai dan penalti, dan Layar Arena menampilkan skor resmi. Express melayani frontend dan API dari origin yang sama. PostgreSQL menyimpan partai aktif, input juri, dan hasil terkunci. [Struktur halaman dan fitur](docs/struktur-web-sicor.md)
 

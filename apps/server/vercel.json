@@ -4,7 +4,7 @@
   "outputDirectory": "public",
   "regions": ["sin1"],
   "functions": {
-    "api/index.ts": { "includeFiles": "public/index.html" }
+    "api/index.ts": { "includeFiles": "public/*.html" }
   },
   "rewrites": [
     { "source": "/(.*)", "destination": "/api/index" }

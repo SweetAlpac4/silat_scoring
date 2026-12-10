@@ -13,6 +13,7 @@ import { pairingRouter } from "./routes/pairing";
 import { themesRouter } from "./routes/themes";
 import { roundsRouter } from "./routes/rounds";
 import { setupSocket } from "./sockets";
+import { competitionRouter } from "./competition/routes";
 import { sicorRouter } from "./routes/sicor";
 import { requireAdmin } from "./middleware/admin";
 import { prisma } from "./lib/prisma";
@@ -21,10 +22,19 @@ const app = express();
 
 if (!process.env.VERCEL && !process.env.ADMIN_PASSWORD) app.use(cors());
 const webPath = path.join(__dirname, "..", "public");
-app.get(["/", "/admin", "/juri", "/layar"], (_req, res) => {
+app.get(["/", "/workspace", "/workspace/:id", "/gabung", "/nilai/:id", "/skor/:key", "/skor/monitor/:competitionId/:screenId"], (_req, res) => {
+  res.set("Referrer-Policy", "no-referrer");
   res.sendFile(path.join(webPath, "index.html"));
 });
+app.get(["/sicor", "/admin", "/juri", "/layar"], (_req, res) => {
+  res.sendFile(path.join(webPath, "sicor.html"));
+});
 app.use(express.static(webPath, { index: false }));
+app.all("/api/auth/*path", async (req, res) => {
+  const { handleAuth } = await import("./competition/auth.mjs");
+  await handleAuth(req, res);
+});
+app.use("/api/competitions", express.json({ limit: "16kb" }), competitionRouter);
 app.use("/api", express.json({ limit: "16kb" }), sicorRouter);
 
 app.use(requireAdmin);

@@ -1,10 +1,4 @@
 @font-face {
-  font-family: "Russo One";
-  src: url("./brand/arena-russo-one.woff2") format("woff2");
-  font-display: swap;
-}
-
-@font-face {
   font-family: "SICOR Numerals";
   src: url("./score-numerals.woff2") format("woff2");
   font-weight: 900;
@@ -306,18 +300,6 @@ dialog .form-error { margin-top: 9px; color: var(--accent-text); }
 #notice.shown { opacity: 1; }
 
 body[data-view=screen] { padding: 0; background: var(--paper); }
-.arena-display {
-  --arena-bright: #fff8ed;
-  --arena-veil: #fff8ede3;
-  --arena-edge: #fff4eada;
-  --arena-accent-layer: linear-gradient(155deg, transparent 0 51%, #bc605812 51%);
-  --roof-light: #ac714a;
-  --roof-dark: #93464a;
-  --roof-grain: #9a424736;
-  --roof-fill: #ecba864a;
-  --roof-fill-low: #f7deaf26;
-  color: var(--ink);
-}
 body[data-view=screen][data-arena-theme=dark] { background: #101119; }
 body[data-arena-theme=dark] .arena-display {
   color-scheme: dark;
@@ -345,16 +327,6 @@ body[data-arena-theme=dark] .arena-display {
   --roof-fill-low: #69424e24;
 }
 body[data-view=screen] #header { display: none; }
-.arena-display {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 100svh;
-  background:
-    var(--arena-accent-layer),
-    radial-gradient(ellipse at 50% 42%, var(--arena-bright) 0 32%, var(--arena-veil) 68%, var(--arena-edge) 100%),
-    var(--arena-image) center / cover no-repeat var(--paper);
-}
 .arena-cabinet {
   position: relative;
   display: flex;
@@ -362,59 +334,6 @@ body[data-view=screen] #header { display: none; }
   flex-direction: column;
   padding-bottom: clamp(52px, 7vmin, 82px);
 }
-.arena-frieze {
-  position: absolute;
-  inset: clamp(3px, .8vmin, 12px) 0 auto;
-  display: flex;
-  align-items: end;
-  height: clamp(13px, 5.9vmin, 80px);
-  pointer-events: none;
-  filter: drop-shadow(0 2px 2px #4d28242d);
-}
-.arena-frieze::after {
-  position: absolute;
-  inset: 100% 0 auto;
-  height: clamp(4px, 1.4vmin, 16px);
-  border-top: 2px solid var(--roof-dark);
-  background:
-    repeating-conic-gradient(from 45deg, var(--roof-grain) 0 25%, transparent 0 50%) 0 0 / 14px 10px,
-    linear-gradient(var(--roof-fill), transparent);
-  content: "";
-}
-.arena-frieze span {
-  position: relative;
-  flex: 1;
-  height: 76%;
-}
-.arena-frieze span::before, .arena-frieze span::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-}
-.arena-frieze span::before {
-  background:
-    repeating-linear-gradient(90deg, var(--roof-grain) 0 1px, transparent 1px 7px),
-    linear-gradient(180deg, var(--roof-fill), var(--roof-fill-low));
-  clip-path: polygon(9% 100%, 50% 18%, 91% 100%);
-}
-.arena-frieze span::after {
-  background:
-    linear-gradient(0deg, #3f201939, transparent 52%),
-    linear-gradient(90deg, var(--roof-dark), var(--roof-light) 50%, var(--roof-dark));
-  clip-path: polygon(0 100%, 50% 0, 100% 100%, 91% 100%, 50% 18%, 9% 100%);
-}
-.arena-frieze i {
-  position: absolute;
-  z-index: 1;
-  inset: 58% auto auto 50%;
-  width: clamp(4px, 1.05vmin, 13px);
-  aspect-ratio: 1;
-  border: 1px solid var(--roof-dark);
-  background: var(--roof-light);
-  box-shadow: inset 0 0 0 2px var(--roof-fill);
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-.arena-frieze span:nth-child(2) { flex: 1.27; height: 100%; }
 .arena-masthead { display: grid; justify-items: center; gap: clamp(7px, 2.25vmin, 28px); padding: clamp(36px, 9vmin, 115px) 4% 0; text-align: center; }
 .arena-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .18em .65em; max-width: 100%; color: var(--muted); font-size: clamp(9px, 1.55vmin, 23px); font-weight: 750; line-height: 1.25; }
 .arena-meta span { min-width: 0; overflow-wrap: anywhere; }

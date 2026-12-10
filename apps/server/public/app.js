@@ -121,7 +121,7 @@ function link(path, label, glyph) {
   const active = location.pathname === path;
   return `<a href="${path}" class="nav-link${active ? ' active' : ''}"${active ? ' aria-current="page"' : ''} title="${label}">${icon(glyph, 16)}<span class="nav-label">${label}</span></a>`;
 }
-header.innerHTML = `<div class="topbar"><a class="brand" href="/" aria-label="Beranda SICOR">${emblem()}<span class="brand-wordmark">SICOR<small>Tapak Suci</small></span></a>
+header.innerHTML = `<div class="topbar"><a class="brand" href="/sicor" aria-label="Beranda SICOR">${emblem()}<span class="brand-wordmark">SICOR<small>Tapak Suci</small></span></a>
   ${accessRequired ? `<button type="button" class="sidebar-toggle" aria-controls="room-navigation" aria-expanded="true" aria-label="Ciutkan sidebar">${icon('arrow', 19)}</button>` : ''}
   <nav id="room-navigation" aria-label="Navigasi ruang">${link('/admin', 'Meja Dewan', 'grid')}${link('/juri', 'Tablet Juri', 'tablet')}${link('/layar', 'Layar Arena', 'screen')}</nav>
   <div id="connection" class="connection" role="status"></div></div>`;

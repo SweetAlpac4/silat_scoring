@@ -2,16 +2,18 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3f0e8">
-  <title>SICOR · Digital Scoring</title>
-  <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/app.js"></script>
+  <meta name="referrer" content="no-referrer">
+  <title>SICOR — Penilaian Lomba</title>
+  <link rel="stylesheet" href="/arena-stage.css">
+  <link rel="stylesheet" href="/competition.css">
+  <script type="module" src="/competition.js"></script>
 </head>
 <body>
-  <header id="header"></header>
-  <main id="app" aria-label="Digital Scoring"></main>
+  <div id="shell"></div>
   <dialog id="dialog"></dialog>
-  <div id="notice" role="status" aria-live="polite"></div>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <noscript>Aktifkan JavaScript untuk menggunakan SICOR.</noscript>
 </body>
 </html>
