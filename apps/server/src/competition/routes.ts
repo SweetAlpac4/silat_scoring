@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Router, type Request } from "express";
 import type { Competition, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { getOrganizer } from "./auth";
 import { defaultMonitor, readMonitor } from "./monitor";
 import { updateOrganization } from "./organization";
 import {
@@ -24,7 +25,6 @@ const makeToken = () => randomBytes(24).toString("base64url");
 const dataOf = (row: Competition) => row.data as unknown as CompetitionData;
 
 async function organizerId(req: Request) {
-  const { getOrganizer } = await import("./auth.mjs");
   const session = await getOrganizer(req);
   requireInput(session, "Masuk sebagai penyelenggara.", 401);
   return session.user.id;

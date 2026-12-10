@@ -1,10 +1,7 @@
-import { betterAuth } from "better-auth";
-import { prismaAdapter } from "better-auth/adapters/prisma";
-import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
-import type { Request } from "express";
-import { prisma } from "../lib/prisma.js";
+import type { Request, Response } from "express";
+import { prisma } from "../lib/prisma";
 
-function configureAuth() {
+async function configureAuth() {
   const secret = process.env.BETTER_AUTH_SECRET;
   if (!secret || secret.length < 32) {
     throw Object.assign(new Error("Akun organizer belum dikonfigurasi."), { status: 503 });
@@ -15,7 +12,12 @@ function configureAuth() {
     ? { allowedHosts: deploymentHosts, protocol: "https" as const }
     : `http://localhost:${process.env.PORT ?? 4000}`);
 
-  return betterAuth({
+  const [{ betterAuth }, { prismaAdapter }, { fromNodeHeaders, toNodeHandler }] = await Promise.all([
+    import("better-auth"),
+    import("better-auth/adapters/prisma"),
+    import("better-auth/node"),
+  ]);
+  const auth = betterAuth({
     appName: "SICOR",
     baseURL: origin,
     secret,
@@ -26,6 +28,11 @@ function configureAuth() {
       ipAddress: { ipAddressHeaders: [process.env.VERCEL ? "x-vercel-forwarded-for" : "x-sicor-client-ip"] },
     },
   });
+
+  return {
+    handle: toNodeHandler(auth),
+    session: (req: Request) => auth.api.getSession({ headers: fromNodeHeaders(req.headers) }),
+  };
 }
 
 let auth: ReturnType<typeof configureAuth> | undefined;
@@ -33,11 +40,11 @@ function getAuth() {
   return auth ??= configureAuth();
 }
 
-export function handleAuth(req: Request, res: Parameters<ReturnType<typeof toNodeHandler>>[1]) {
+export async function handleAuth(req: Request, res: Response) {
   if (!process.env.VERCEL) req.headers["x-sicor-client-ip"] = req.socket.remoteAddress;
-  return toNodeHandler(getAuth())(req, res);
+  return (await getAuth()).handle(req, res);
 }
 
-export function getOrganizer(req: Request) {
-  return getAuth().api.getSession({ headers: fromNodeHeaders(req.headers) });
+export async function getOrganizer(req: Request) {
+  return (await getAuth()).session(req);
 }

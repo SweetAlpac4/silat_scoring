@@ -14,6 +14,7 @@ import { themesRouter } from "./routes/themes";
 import { roundsRouter } from "./routes/rounds";
 import { setupSocket } from "./sockets";
 import { competitionRouter } from "./competition/routes";
+import { handleAuth } from "./competition/auth";
 import { sicorRouter } from "./routes/sicor";
 import { requireAdmin } from "./middleware/admin";
 import { prisma } from "./lib/prisma";
@@ -31,7 +32,6 @@ app.get(["/sicor", "/admin", "/juri", "/layar"], (_req, res) => {
 });
 app.use(express.static(webPath, { index: false }));
 app.all("/api/auth/*path", async (req, res) => {
-  const { handleAuth } = await import("./competition/auth.mjs");
   await handleAuth(req, res);
 });
 app.use("/api/competitions", express.json({ limit: "16kb" }), competitionRouter);
